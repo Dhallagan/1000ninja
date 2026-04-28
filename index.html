@@ -93,8 +93,8 @@ const RING_R = 95;
 // SCENE
 // =============================================================================
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x07070d);
-scene.fog = new THREE.Fog(0x07070d, 110, 320);
+scene.background = new THREE.Color(0x0a0d18);
+scene.fog = new THREE.Fog(0x0a0d18, 200, 720);
 
 const camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.1, 1000);
 camera.position.set(0, 80, 160);
@@ -116,21 +116,564 @@ const rim = new THREE.DirectionalLight(0xff5577, 0.25);
 rim.position.set(-40, 20, -30);
 scene.add(rim);
 
-// Floor (THE BUG: don't chain `.rotation` off scene.add — it returns the scene!)
-const floor = new THREE.Mesh(
-  new THREE.CircleGeometry(RING_R + 12, 96),
-  new THREE.MeshStandardMaterial({ color: 0x121220, roughness: 1, metalness: 0 })
-);
-floor.rotation.x = -Math.PI / 2;
-scene.add(floor);
+// =============================================================================
+// FEUDAL JAPAN COURTYARD ENVIRONMENT
+// =============================================================================
+function makeStoneTexture() {
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = 1024;
+  const ctx = cv.getContext('2d');
+  ctx.fillStyle = '#1a1610';
+  ctx.fillRect(0, 0, 1024, 1024);
+  const T = 256;
+  for (let row = 0; row < 4; row++) {
+    for (let col = 0; col < 4; col++) {
+      const h = 28 + Math.random() * 10, s = 8 + Math.random() * 8, l = 18 + Math.random() * 12;
+      ctx.fillStyle = `hsl(${h}, ${s}%, ${l}%)`;
+      const inset = 6 + Math.random() * 4;
+      ctx.fillRect(col * T + inset, row * T + inset, T - inset * 2, T - inset * 2);
+      for (let i = 0; i < 240; i++) {
+        ctx.fillStyle = `rgba(0,0,0,${Math.random() * 0.25})`;
+        const sz = 1 + Math.random() * 2;
+        ctx.fillRect(col * T + Math.random() * T, row * T + Math.random() * T, sz, sz);
+      }
+      for (let i = 0; i < 60; i++) {
+        ctx.fillStyle = `rgba(255,235,200,${Math.random() * 0.06})`;
+        ctx.fillRect(col * T + Math.random() * T, row * T + Math.random() * T, 1, 1);
+      }
+    }
+  }
+  const tex = new THREE.CanvasTexture(cv);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(4, 4);
+  tex.anisotropy = 4;
+  return tex;
+}
 
-const ring = new THREE.Mesh(
-  new THREE.RingGeometry(RING_R - 1.5, RING_R + 1.5, 128),
-  new THREE.MeshBasicMaterial({ color: 0x2a2a3a, side: THREE.DoubleSide })
+function buildShrineWall(W, D, H, gap) {
+  const g = new THREE.Group();
+  const wood    = new THREE.MeshStandardMaterial({ color: 0x3a2014, roughness: 0.85 });
+  const trim    = new THREE.MeshStandardMaterial({ color: 0x140805, roughness: 0.85 });
+  const roofMat = new THREE.MeshStandardMaterial({ color: 0x281410, roughness: 0.55, side: THREE.DoubleSide });
+  const t = 1.2;
+  const overhang = 1.8;
+  function segment(w, h, d, x, z) {
+    const wall = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), wood);
+    wall.position.set(x, h / 2, z); g.add(wall);
+    const tb = new THREE.Mesh(new THREE.BoxGeometry(w + 0.2, 1.2, d + 0.2), trim);
+    tb.position.set(x, 0.6, z); g.add(tb);
+    const tt = new THREE.Mesh(new THREE.BoxGeometry(w + 0.2, 0.8, d + 0.2), trim);
+    tt.position.set(x, h - 0.4, z); g.add(tt);
+    const r = new THREE.Mesh(new THREE.BoxGeometry(w + overhang * 2, 1.6, d + overhang * 2), roofMat);
+    r.position.set(x, h + 0.8, z); g.add(r);
+  }
+  segment(W, H, t, 0, -D / 2);              // north wall (full)
+  segment(t, H, D, W / 2, 0);                // east wall
+  segment(t, H, D, -W / 2, 0);               // west wall
+  const sideW = (W - gap) / 2;
+  segment(sideW, H, t, -(W / 2) + sideW / 2, D / 2); // south wall left
+  segment(sideW, H, t,  (W / 2) - sideW / 2, D / 2); // south wall right
+  return g;
+}
+
+function buildTorii() {
+  const g = new THREE.Group();
+  const red = new THREE.MeshStandardMaterial({ color: 0xc23a2a, roughness: 0.7 });
+  const blk = new THREE.MeshStandardMaterial({ color: 0x14080a, roughness: 0.85 });
+  for (const x of [-8, 8]) {
+    const p = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.35, 22, 16), red);
+    p.position.set(x, 11, 0); g.add(p);
+  }
+  const nuki = new THREE.Mesh(new THREE.BoxGeometry(19, 1.3, 1.7), red);
+  nuki.position.y = 18; g.add(nuki);
+  const plaque = new THREE.Mesh(new THREE.BoxGeometry(2.8, 3.4, 0.7), blk);
+  plaque.position.set(0, 20.2, 0); g.add(plaque);
+  const top = new THREE.Mesh(new THREE.BoxGeometry(23, 1.9, 3.4), blk);
+  top.position.y = 22.6; g.add(top);
+  const cap = new THREE.Mesh(new THREE.BoxGeometry(24.5, 0.95, 4.1), blk);
+  cap.position.y = 23.95; g.add(cap);
+  return g;
+}
+
+function buildLantern() {
+  const g = new THREE.Group();
+  const stone = new THREE.MeshStandardMaterial({ color: 0x3a3530, roughness: 0.95 });
+  const lit   = new THREE.MeshStandardMaterial({ color: 0xffaa55, emissive: 0xff7722, emissiveIntensity: 1.4 });
+  const base = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.9, 2.8), stone);
+  base.position.y = 0.45; g.add(base);
+  const post = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.5, 4, 8), stone);
+  post.position.y = 2.9; g.add(post);
+  const mid = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.45, 2.1), stone);
+  mid.position.y = 5.1; g.add(mid);
+  const box = new THREE.Mesh(new THREE.BoxGeometry(1.6, 1.6, 1.6), lit);
+  box.position.y = 6.2; g.add(box);
+  const hat = new THREE.Mesh(new THREE.ConeGeometry(1.7, 1.2, 4), stone);
+  hat.rotation.y = Math.PI / 4; hat.position.y = 7.6; g.add(hat);
+  const finial = new THREE.Mesh(new THREE.SphereGeometry(0.25, 8, 6), stone);
+  finial.position.y = 8.5; g.add(finial);
+  const light = new THREE.PointLight(0xff8833, 1.6, 32, 2);
+  light.position.y = 6.2; g.add(light);
+  return g;
+}
+
+function makeHippedRoof(L, W, H, eave) {
+  const halfL = L / 2 + eave, halfW = W / 2 + eave, ridgeL = L / 2;
+  const v0 = [-halfL, 0, -halfW], v1 = [halfL, 0, -halfW];
+  const v2 = [ halfL, 0,  halfW], v3 = [-halfL, 0,  halfW];
+  const v4 = [-ridgeL, H, 0],     v5 = [ ridgeL, H, 0];
+  const positions = new Float32Array([
+    ...v0, ...v4, ...v5,    ...v0, ...v5, ...v1,
+    ...v1, ...v5, ...v2,
+    ...v2, ...v5, ...v4,    ...v2, ...v4, ...v3,
+    ...v3, ...v4, ...v0,
+  ]);
+  const geom = new THREE.BufferGeometry();
+  geom.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geom.computeVertexNormals();
+  return geom;
+}
+
+function buildHaiden() {
+  const g = new THREE.Group();
+  const wood     = new THREE.MeshStandardMaterial({ color: 0x3a2014, roughness: 0.85 });
+  const darkWood = new THREE.MeshStandardMaterial({ color: 0x180a06, roughness: 0.85 });
+  const roofMat  = new THREE.MeshStandardMaterial({ color: 0x2a3a30, roughness: 0.5 });
+  const red      = new THREE.MeshStandardMaterial({ color: 0xc23a2a, roughness: 0.7 });
+  const stone    = new THREE.MeshStandardMaterial({ color: 0x4a4540, roughness: 0.95 });
+
+  const wallW = 36, wallD = 18, wallH = 11;
+  const baseY = 2.4;
+
+  // Stone foundation
+  const found = new THREE.Mesh(new THREE.BoxGeometry(wallW + 8, 2, wallD + 8), stone);
+  found.position.y = 1; g.add(found);
+
+  // Wood platform
+  const plat = new THREE.Mesh(new THREE.BoxGeometry(wallW + 5, 0.6, wallD + 5), wood);
+  plat.position.y = 2.1; g.add(plat);
+
+  // Back wall (north)
+  const back = new THREE.Mesh(new THREE.BoxGeometry(wallW, wallH, 0.9), darkWood);
+  back.position.set(0, baseY + wallH / 2, -wallD / 2 + 0.45); g.add(back);
+
+  // Side walls
+  const left = new THREE.Mesh(new THREE.BoxGeometry(0.9, wallH, wallD), darkWood);
+  left.position.set(-wallW / 2 + 0.45, baseY + wallH / 2, 0); g.add(left);
+  const right = new THREE.Mesh(new THREE.BoxGeometry(0.9, wallH, wallD), darkWood);
+  right.position.set(wallW / 2 - 0.45, baseY + wallH / 2, 0); g.add(right);
+
+  // Front upper wall (transom — open below for entrance)
+  const frontTop = new THREE.Mesh(new THREE.BoxGeometry(wallW, 3.2, 0.9), darkWood);
+  frontTop.position.set(0, baseY + wallH - 1.6, wallD / 2 - 0.45); g.add(frontTop);
+
+  // Vermillion pillars
+  const pillars = [
+    [-wallW / 2 + 1, -wallD / 2 + 1], [wallW / 2 - 1, -wallD / 2 + 1],
+    [-wallW / 2 + 1,  wallD / 2 - 1], [wallW / 2 - 1,  wallD / 2 - 1],
+    [-wallW / 4,  wallD / 2 - 1], [wallW / 4,  wallD / 2 - 1],
+    [-wallW / 4, -wallD / 2 + 1], [wallW / 4, -wallD / 2 + 1],
+  ];
+  for (const [px, pz] of pillars) {
+    const p = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.65, wallH, 12), red);
+    p.position.set(px, baseY + wallH / 2, pz); g.add(p);
+  }
+
+  // Roof underside (flat dark board, slightly larger than walls)
+  const ridgeL = wallW - 6, eave = 6, roofH = 6.5;
+  const rb = new THREE.Mesh(new THREE.BoxGeometry(ridgeL + eave * 2 + 1, 0.5, wallD + eave * 2 + 1), darkWood);
+  rb.position.y = baseY + wallH; g.add(rb);
+
+  // Hipped roof
+  const roof = new THREE.Mesh(makeHippedRoof(ridgeL, wallD, roofH, eave), roofMat);
+  roof.position.y = baseY + wallH + 0.25; g.add(roof);
+
+  // Ridge cap
+  const ridge = new THREE.Mesh(new THREE.BoxGeometry(ridgeL + 2, 1.1, 1.7), darkWood);
+  ridge.position.y = baseY + wallH + roofH + 0.4; g.add(ridge);
+
+  // Chigi (crossed rafter ornaments at ridge ends)
+  for (const xMul of [-1, 1]) {
+    for (const tilt of [0.32, -0.32]) {
+      const c = new THREE.Mesh(new THREE.BoxGeometry(0.45, 4.5, 0.45), darkWood);
+      c.position.set(xMul * (ridgeL / 2 + 0.2), baseY + wallH + roofH + 1.5, 0);
+      c.rotation.x = tilt; g.add(c);
+    }
+  }
+
+  // Katsuogi (horizontal billets along the ridge)
+  for (let i = 0; i < 4; i++) {
+    const k = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, 2, 12), darkWood);
+    k.rotation.z = Math.PI / 2;
+    k.position.set(-ridgeL / 2 + 2.5 + i * (ridgeL - 5) / 3, baseY + wallH + roofH + 1.4, 0);
+    g.add(k);
+  }
+
+  // Front steps (descend toward +Z)
+  for (let i = 0; i < 4; i++) {
+    const stepW = wallW + 2 + i * 1.6;
+    const step = new THREE.Mesh(new THREE.BoxGeometry(stepW, 0.5, 1.6), stone);
+    step.position.set(0, 1.8 - i * 0.5, wallD / 2 + 1 + i * 1.6); g.add(step);
+  }
+
+  // Subtle interior glow
+  const glow = new THREE.PointLight(0xffaa55, 0.6, 30, 2);
+  glow.position.set(0, baseY + wallH / 2, 0);
+  g.add(glow);
+
+  return g;
+}
+
+function buildCedarTree() {
+  const g = new THREE.Group();
+  const trunkMat = new THREE.MeshStandardMaterial({ color: 0x281410, roughness: 0.9 });
+  const leafMat  = new THREE.MeshStandardMaterial({ color: 0x18301a, roughness: 0.95 });
+  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.95, 22, 8), trunkMat);
+  trunk.position.y = 11; g.add(trunk);
+  for (let i = 0; i < 4; i++) {
+    const r = 5.5 - i * 0.7, h = 7 - i * 0.4;
+    const cone = new THREE.Mesh(new THREE.ConeGeometry(r, h, 8), leafMat);
+    cone.position.y = 14 + i * 4; g.add(cone);
+  }
+  return g;
+}
+
+function buildSakuraTree() {
+  const g = new THREE.Group();
+  const trunkMat = new THREE.MeshStandardMaterial({ color: 0x2a1a14, roughness: 0.9 });
+  const t = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 1.3, 12, 8), trunkMat);
+  t.position.y = 6; g.add(t);
+  const pinks = [0xffc8d8, 0xffb8c8, 0xffd4e0, 0xffaac0];
+  const puffs = [
+    [0, 15, 0, 6.0], [3.8, 17, 0.5, 4.0], [-3.4, 16.5, 1.2, 3.6],
+    [1.2, 19, -2.4, 4.6], [-0.8, 16, 3.4, 3.4],
+  ];
+  for (const [px, py, pz, r] of puffs) {
+    const mat = new THREE.MeshStandardMaterial({
+      color: pinks[Math.floor(Math.random() * pinks.length)],
+      roughness: 0.9, emissive: 0x331018, emissiveIntensity: 0.18
+    });
+    const puff = new THREE.Mesh(new THREE.SphereGeometry(r, 14, 12), mat);
+    puff.position.set(px, py, pz); g.add(puff);
+  }
+  return g;
+}
+
+function buildRomon() {
+  const g = new THREE.Group();
+  const wood     = new THREE.MeshStandardMaterial({ color: 0x3a2014, roughness: 0.85 });
+  const darkWood = new THREE.MeshStandardMaterial({ color: 0x180a06, roughness: 0.85 });
+  const roofMat  = new THREE.MeshStandardMaterial({ color: 0x281410, roughness: 0.55 });
+  const red      = new THREE.MeshStandardMaterial({ color: 0xc23a2a, roughness: 0.7 });
+  const stone    = new THREE.MeshStandardMaterial({ color: 0x4a4540, roughness: 0.95 });
+  const wallW = 36, wallD = 12, wallH = 11;
+  const passageW = 12;
+  const baseY = 1.5;
+  const found = new THREE.Mesh(new THREE.BoxGeometry(wallW + 4, 1.5, wallD + 4), stone);
+  found.position.y = 0.75; g.add(found);
+  const sideW = (wallW - passageW) / 2;
+  for (const sign of [-1, 1]) {
+    const fl = new THREE.Mesh(new THREE.BoxGeometry(sideW, 0.5, wallD), wood);
+    fl.position.set(sign * (passageW / 2 + sideW / 2), baseY - 0.25, 0); g.add(fl);
+    // Inner wall facing the passage (waist-high)
+    const inner = new THREE.Mesh(new THREE.BoxGeometry(0.5, wallH * 0.65, wallD), darkWood);
+    inner.position.set(sign * (passageW / 2), baseY + wallH * 0.325, 0); g.add(inner);
+    // Outer (north / south) walls of each side section
+    for (const zMul of [-1, 1]) {
+      const outer = new THREE.Mesh(new THREE.BoxGeometry(sideW, wallH * 0.85, 0.6), darkWood);
+      outer.position.set(sign * (passageW / 2 + sideW / 2), baseY + wallH * 0.425, zMul * (wallD / 2 - 0.3));
+      g.add(outer);
+    }
+  }
+  const pillars = [
+    [-passageW / 2, -wallD / 2 + 0.6], [passageW / 2, -wallD / 2 + 0.6],
+    [-passageW / 2,  wallD / 2 - 0.6], [passageW / 2,  wallD / 2 - 0.6],
+    [-wallW / 2 + 0.6, -wallD / 2 + 0.6], [wallW / 2 - 0.6, -wallD / 2 + 0.6],
+    [-wallW / 2 + 0.6,  wallD / 2 - 0.6], [wallW / 2 - 0.6,  wallD / 2 - 0.6],
+  ];
+  for (const [px, pz] of pillars) {
+    const p = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.65, wallH, 12), red);
+    p.position.set(px, baseY + wallH / 2, pz); g.add(p);
+  }
+  const ridgeL = wallW - 8, eave = 5, roofH = 5.5;
+  const rb = new THREE.Mesh(new THREE.BoxGeometry(ridgeL + eave * 2 + 1, 0.5, wallD + eave * 2 + 1), darkWood);
+  rb.position.y = baseY + wallH; g.add(rb);
+  const roof = new THREE.Mesh(makeHippedRoof(ridgeL, wallD, roofH, eave), roofMat);
+  roof.position.y = baseY + wallH + 0.25; g.add(roof);
+  const ridge = new THREE.Mesh(new THREE.BoxGeometry(ridgeL + 2, 0.9, 1.4), darkWood);
+  ridge.position.y = baseY + wallH + roofH + 0.4; g.add(ridge);
+  for (const xMul of [-1, 1]) {
+    for (const tilt of [0.3, -0.3]) {
+      const c = new THREE.Mesh(new THREE.BoxGeometry(0.4, 4, 0.4), darkWood);
+      c.position.set(xMul * (ridgeL / 2 + 0.2), baseY + wallH + roofH + 1.4, 0);
+      c.rotation.x = tilt; g.add(c);
+    }
+  }
+  const passLight = new THREE.PointLight(0xffaa55, 0.6, 24, 2);
+  passLight.position.set(0, baseY + wallH / 2, 0);
+  g.add(passLight);
+  return g;
+}
+
+function buildBannerPole() {
+  const g = new THREE.Group();
+  const woodMat   = new THREE.MeshStandardMaterial({ color: 0x281408, roughness: 0.9 });
+  const fabricMat = new THREE.MeshStandardMaterial({ color: 0xeae0c8, roughness: 0.95, side: THREE.DoubleSide });
+  const stripeMat = new THREE.MeshStandardMaterial({ color: 0x9a2030, roughness: 0.9, side: THREE.DoubleSide });
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.22, 14, 8), woodMat);
+  pole.position.y = 7; g.add(pole);
+  const cross = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 2.2, 8), woodMat);
+  cross.rotation.z = Math.PI / 2;
+  cross.position.set(0.85, 13.7, 0); g.add(cross);
+  const banner = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 8.4), fabricMat);
+  banner.position.set(0.85, 9.4, 0); g.add(banner);
+  const topStripe = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 0.5), stripeMat);
+  topStripe.position.set(0.85, 13.4, 0.005); g.add(topStripe);
+  const botStripe = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 0.5), stripeMat);
+  botStripe.position.set(0.85, 5.4, 0.005); g.add(botStripe);
+  return g;
+}
+
+function buildCornerPavilion() {
+  const g = new THREE.Group();
+  const wood     = new THREE.MeshStandardMaterial({ color: 0x3a2014, roughness: 0.85 });
+  const darkWood = new THREE.MeshStandardMaterial({ color: 0x180a06, roughness: 0.85 });
+  const roofMat  = new THREE.MeshStandardMaterial({ color: 0x281410, roughness: 0.55 });
+  const red      = new THREE.MeshStandardMaterial({ color: 0xc23a2a, roughness: 0.7 });
+  const stone    = new THREE.MeshStandardMaterial({ color: 0x4a4540, roughness: 0.95 });
+  const wallW = 11, wallD = 11, wallH = 7;
+  const baseY = 1.4;
+  const found = new THREE.Mesh(new THREE.BoxGeometry(wallW + 2.4, 1, wallD + 2.4), stone);
+  found.position.y = 0.5; g.add(found);
+  const fl = new THREE.Mesh(new THREE.BoxGeometry(wallW, 0.4, wallD), wood);
+  fl.position.y = 1.2; g.add(fl);
+  const back = new THREE.Mesh(new THREE.BoxGeometry(wallW, wallH, 0.5), darkWood);
+  back.position.set(0, baseY + wallH / 2, -wallD / 2 + 0.25); g.add(back);
+  const side = new THREE.Mesh(new THREE.BoxGeometry(0.5, wallH, wallD), darkWood);
+  side.position.set(-wallW / 2 + 0.25, baseY + wallH / 2, 0); g.add(side);
+  const pp = [
+    [wallW / 2 - 0.3, -wallD / 2 + 0.3],
+    [wallW / 2 - 0.3,  wallD / 2 - 0.3],
+    [-wallW / 2 + 0.3, wallD / 2 - 0.3],
+  ];
+  for (const [px, pz] of pp) {
+    const p = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.4, wallH, 8), red);
+    p.position.set(px, baseY + wallH / 2, pz); g.add(p);
+  }
+  const ridgeL = wallW - 3, eave = 2.6, roofH = 3.2;
+  const rb = new THREE.Mesh(new THREE.BoxGeometry(wallW + eave * 2 + 0.5, 0.4, wallD + eave * 2 + 0.5), darkWood);
+  rb.position.y = baseY + wallH; g.add(rb);
+  const roof = new THREE.Mesh(makeHippedRoof(ridgeL, wallD, roofH, eave), roofMat);
+  roof.position.y = baseY + wallH + 0.2; g.add(roof);
+  const ridge = new THREE.Mesh(new THREE.BoxGeometry(ridgeL + 1, 0.6, 1), darkWood);
+  ridge.position.y = baseY + wallH + roofH + 0.3; g.add(ridge);
+  return g;
+}
+
+function buildMountains() {
+  const g = new THREE.Group();
+  const m = new THREE.MeshStandardMaterial({ color: 0x121624, roughness: 1 });
+  for (let i = 0; i < 22; i++) {
+    const a = (i / 22) * Math.PI * 2 + (Math.random() - 0.5) * 0.18;
+    const r = 320 + Math.random() * 140;
+    const h = 110 + Math.random() * 110;
+    const w = 70 + Math.random() * 60;
+    const cone = new THREE.Mesh(new THREE.ConeGeometry(w, h, 5 + Math.floor(Math.random() * 3)), m);
+    cone.position.set(Math.cos(a) * r, h * 0.4 - 4, Math.sin(a) * r);
+    cone.rotation.y = Math.random() * Math.PI * 2;
+    g.add(cone);
+  }
+  return g;
+}
+
+function buildStars() {
+  const COUNT = 500;
+  const positions = new Float32Array(COUNT * 3);
+  for (let i = 0; i < COUNT; i++) {
+    const a = Math.random() * Math.PI * 2;
+    const elev = Math.random() * Math.PI * 0.42 + 0.08;
+    const r = 380;
+    positions[i * 3]     = Math.cos(a) * Math.cos(elev) * r;
+    positions[i * 3 + 1] = Math.sin(elev) * r;
+    positions[i * 3 + 2] = Math.sin(a) * Math.cos(elev) * r;
+  }
+  const geom = new THREE.BufferGeometry();
+  geom.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  return new THREE.Points(geom, new THREE.PointsMaterial({ color: 0xffffff, size: 0.9, sizeAttenuation: true, fog: false }));
+}
+
+// Rectangular Meiji-shrine layout
+const COURT_W = 240, COURT_D = 280, COURT_H = 14, GATE_GAP = 38;
+
+// Stone-paved rectangular courtyard
+const stoneTex = makeStoneTexture();
+stoneTex.repeat.set(12, 14);
+const courtyard = new THREE.Mesh(
+  new THREE.PlaneGeometry(COURT_W, COURT_D),
+  new THREE.MeshStandardMaterial({ map: stoneTex, roughness: 0.95 })
 );
-ring.rotation.x = -Math.PI / 2;
-ring.position.y = 0.01;
-scene.add(ring);
+courtyard.rotation.x = -Math.PI / 2;
+scene.add(courtyard);
+
+// Subtle inlay where the ninjas stand
+const inlay = new THREE.Mesh(
+  new THREE.RingGeometry(RING_R - 2, RING_R + 2, 128),
+  new THREE.MeshStandardMaterial({ color: 0x4a3c2a, roughness: 0.85, transparent: true, opacity: 0.5 })
+);
+inlay.rotation.x = -Math.PI / 2;
+inlay.position.y = 0.02;
+scene.add(inlay);
+
+// Outer ground
+const dirt = new THREE.Mesh(
+  new THREE.PlaneGeometry(900, 900),
+  new THREE.MeshStandardMaterial({ color: 0x14100c, roughness: 1 })
+);
+dirt.rotation.x = -Math.PI / 2;
+dirt.position.y = -0.05;
+scene.add(dirt);
+
+// Rectangular shrine wall with south entrance gap
+scene.add(buildShrineWall(COURT_W, COURT_D, COURT_H, GATE_GAP));
+
+// Torii at the southern approach (well outside the inner gate)
+const torii = buildTorii();
+torii.position.set(0, 0, COURT_D / 2 + 28);
+scene.add(torii);
+
+// Romon — inner gate building, sits in the south-wall gap
+const romon = buildRomon();
+romon.position.set(0, 0, COURT_D / 2);
+scene.add(romon);
+
+// Haiden (main shrine hall) at the north end, facing south.
+// Pulled further north so #977's position (~z=-94) sits in front of, not inside, the foundation.
+const haiden = buildHaiden();
+haiden.position.set(0, 0, -COURT_D / 2 + 25);
+scene.add(haiden);
+
+// Corner pavilions — small auxiliary buildings inside each courtyard corner,
+// each oriented so the open side faces the courtyard center.
+const corners = [
+  { pos: [-105, -125], rot: 0 },              // NW
+  { pos: [ 105, -125], rot: Math.PI / 2 },    // NE
+  { pos: [ 105,  125], rot: Math.PI },        // SE
+  { pos: [-105,  125], rot: -Math.PI / 2 },   // SW
+];
+for (const { pos, rot } of corners) {
+  const p = buildCornerPavilion();
+  p.position.set(pos[0], 0, pos[1]);
+  p.rotation.y = rot;
+  scene.add(p);
+}
+
+// Vertical white banners flanking the central axis
+const bannerSpots = [
+  [-30, 200], [30, 200],   // far south, on the approach to the torii
+  [-30, 105], [30, 105],   // just inside the courtyard
+  [-30, -110], [30, -110], // between the ninja circle and the Haiden
+  [-30, -130], [30, -130], // closer to the Haiden steps
+];
+for (const [bx, bz] of bannerSpots) {
+  const b = buildBannerPole();
+  b.position.set(bx, 0, bz);
+  if (bx > 0) b.rotation.y = Math.PI; // mirror so banner hangs toward the path
+  scene.add(b);
+}
+
+// Lanterns flanking the central torii→Haiden axis
+const lanternSpots = [
+  [-50, 110], [50, 110], [-105, 50], [105, 50],
+  [-105, -40], [105, -40], [-50, -90], [50, -90],
+];
+for (const [lx, lz] of lanternSpots) {
+  const lantern = buildLantern();
+  lantern.position.set(lx, 0, lz);
+  lantern.lookAt(0, 0, 0);
+  scene.add(lantern);
+}
+
+// Sakura grove (closer in, around the wall)
+const sakuraSpots = [
+  [-160, -50], [160, -60], [-180, 60], [180, 50],
+  [-130, 175], [130, 170], [-50, 200], [50, 195],
+  [-220, -160], [220, -160], [0, 200],
+];
+for (const [sx, sz] of sakuraSpots) {
+  const tree = buildSakuraTree();
+  tree.position.set(sx, 0, sz);
+  tree.rotation.y = Math.random() * Math.PI;
+  tree.scale.setScalar(1.0 + Math.random() * 0.4);
+  scene.add(tree);
+}
+
+// Cedar forest (further out, dense evergreens — the Meiji forest feel)
+const cedarSpots = [
+  [-210, -100], [210, -100], [-210, 0], [210, 0], [-210, 100], [210, 100],
+  [-150, -220], [150, -220], [-80, -240], [80, -240], [0, -260],
+  [-100, 240], [100, 240], [-260, 200], [260, 200], [-260, -200], [260, -200],
+  [-260, 0], [260, 0], [-260, 100], [260, -100], [-180, 240], [180, 240],
+];
+for (const [cx, cz] of cedarSpots) {
+  const tree = buildCedarTree();
+  tree.position.set(cx, 0, cz);
+  tree.rotation.y = Math.random() * Math.PI;
+  tree.scale.setScalar(0.95 + Math.random() * 0.5);
+  scene.add(tree);
+}
+
+scene.add(buildMountains());
+scene.add(buildStars());
+
+// Moon
+const moonDisc = new THREE.Mesh(
+  new THREE.CircleGeometry(20, 48),
+  new THREE.MeshBasicMaterial({ color: 0xfff4d8, transparent: true, opacity: 0.96, fog: false })
+);
+moonDisc.position.set(180, 240, -380);
+moonDisc.lookAt(0, 50, 0);
+scene.add(moonDisc);
+const moonHalo = new THREE.Mesh(
+  new THREE.CircleGeometry(38, 48),
+  new THREE.MeshBasicMaterial({ color: 0xfff4d8, transparent: true, opacity: 0.18, blending: THREE.AdditiveBlending, fog: false })
+);
+moonHalo.position.copy(moonDisc.position);
+moonHalo.lookAt(0, 50, 0);
+scene.add(moonHalo);
+
+// Falling sakura petals
+const petalsState = (() => {
+  const COUNT = 220;
+  const positions = new Float32Array(COUNT * 3);
+  const speeds = new Float32Array(COUNT);
+  const drift = new Float32Array(COUNT * 2);
+  for (let i = 0; i < COUNT; i++) {
+    positions[i * 3]     = (Math.random() - 0.5) * 280;
+    positions[i * 3 + 1] = Math.random() * 70;
+    positions[i * 3 + 2] = (Math.random() - 0.5) * 280;
+    speeds[i] = 0.6 + Math.random() * 0.7;
+    drift[i * 2]     = Math.random() * Math.PI * 2;
+    drift[i * 2 + 1] = 0.3 + Math.random() * 0.5;
+  }
+  const geom = new THREE.BufferGeometry();
+  geom.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  const mat = new THREE.PointsMaterial({ color: 0xffc4d4, size: 0.55, transparent: true, opacity: 0.85, sizeAttenuation: true });
+  const points = new THREE.Points(geom, mat);
+  scene.add(points);
+  return { COUNT, positions, speeds, drift, points };
+})();
+function updatePetals(dt) {
+  const { COUNT, positions, speeds, drift, points } = petalsState;
+  for (let i = 0; i < COUNT; i++) {
+    positions[i * 3 + 1] -= dt * speeds[i];
+    positions[i * 3]     += Math.sin(drift[i * 2] + positions[i * 3 + 1] * 0.05) * dt * drift[i * 2 + 1];
+    if (positions[i * 3 + 1] < 0) {
+      positions[i * 3 + 1] = 70;
+      positions[i * 3]     = (Math.random() - 0.5) * 280;
+      positions[i * 3 + 2] = (Math.random() - 0.5) * 280;
+    }
+  }
+  points.geometry.attributes.position.needsUpdate = true;
+}
 
 // =============================================================================
 // NINJA PARTS (8 InstancedMeshes, white-base materials, instanceColor drives look)
@@ -326,11 +869,12 @@ function showWinnerFX(idx) {
   label.sprite.scale.set(20, 5, 1);
   auraRing.visible = true; auraGlow.visible = true; label.sprite.visible = true;
   drawLabel(`#${idx + 1}  SURVIVES`);
-  const out = new THREE.Vector3(n.x, 0, n.z).normalize();
-  const dist = 75 * sc;
+  // Hero shot: come from the south (gate side) and look north toward the
+  // Haiden — keeps the survivor framed in front of the building, not hidden
+  // behind it.
   camFocus = {
-    target: new THREE.Vector3(n.x, 5 * sc, n.z),
-    pos: new THREE.Vector3(n.x + out.x * dist, 32 * sc, n.z + out.z * dist),
+    target: new THREE.Vector3(n.x, 6 * sc, n.z),
+    pos: new THREE.Vector3(n.x * 0.5, 20 * sc, n.z + 38 * sc),
   };
 }
 function hideWinnerFX() {
@@ -549,6 +1093,7 @@ function animate(now) {
 
   updateFalling(dt);
   updateSlashes(dt);
+  updatePetals(dt);
 
   if (ninjas[survivor]?.state === 'winner') {
     victoryT += dt;
