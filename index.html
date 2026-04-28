@@ -13,6 +13,10 @@
   .panel { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 12px 14px; }
   #left  { position: absolute; top: 12px; left: 12px; z-index: 10; width: 280px; }
   #right { position: absolute; top: 12px; right: 12px; z-index: 10; width: 260px; }
+  #zoom  { position: absolute; bottom: 12px; right: 12px; z-index: 10; display: flex; align-items: center; gap: 10px; padding: 10px 14px; }
+  #zoom label { font-size: 11px; color: var(--muted); letter-spacing: 1px; }
+  #zoom input[type=range] { width: 200px; }
+  #zoom span { font-size: 11px; color: var(--good); min-width: 36px; text-align: right; }
   h1 { font-size: 13px; margin: 0 0 8px; letter-spacing: 1.5px; color: var(--accent); }
   h2 { font-size: 11px; margin: 14px 0 6px; letter-spacing: 1px; color: var(--muted); text-transform: uppercase; }
   .row { display: flex; justify-content: space-between; gap: 12px; font-size: 12px; margin: 3px 0; }
@@ -69,6 +73,12 @@
 <div id="right" class="panel">
   <h1>MATH</h1>
   <div id="math" class="math"></div>
+</div>
+
+<div id="zoom" class="panel">
+  <label>ZOOM</label>
+  <input id="zoomSlider" type="range" min="30" max="400" value="180" />
+  <span id="zoomVal">180</span>
 </div>
 
 <script type="importmap">
@@ -730,7 +740,7 @@ function flushMatrices() { for (const p of parts) p.inst.instanceMatrix.needsUpd
 // Per-ninja state
 const ninjas = [];
 for (let i = 0; i < MAX_N; i++) {
-  ninjas.push({ x: 0, z: 0, yaw: 0, fall: 0, scale: 0, bob: 0, state: 'alive', fallAxis: new THREE.Vector3(1, 0, 0) });
+  ninjas.push({ x: 0, z: 0, targetX: 0, targetZ: 0, angle: 0, yaw: 0, fall: 0, scale: 0, bob: 0, state: 'alive', fallAxis: new THREE.Vector3(1, 0, 0) });
 }
 
 const _q1 = new THREE.Quaternion();
@@ -789,6 +799,35 @@ function updateSlashes(dt) {
   }
 }
 function clearSlashes() { for (const s of slashes) { s.mesh.visible = false; s.mat.opacity = 0; s.life = SLASH_LIFE + 1; } }
+
+// =============================================================================
+// STEP-FORWARD ANIMATION (survivors slide inward each revolution)
+// =============================================================================
+const moving = new Set();
+function updateMoving(dt) {
+  if (moving.size === 0) return;
+  // Constant-speed movement so animations always finish in bounded time,
+  // regardless of how fast revolutions are firing.
+  const speed = 90; // units / sec
+  const stepDist = speed * dt;
+  let needsFlush = false;
+  for (const i of moving) {
+    const n = ninjas[i];
+    const dx = n.targetX - n.x, dz = n.targetZ - n.z;
+    const d2 = dx * dx + dz * dz;
+    if (d2 < 0.05) {
+      n.x = n.targetX; n.z = n.targetZ;
+      moving.delete(i);
+    } else {
+      const d = Math.sqrt(d2);
+      if (d <= stepDist) { n.x = n.targetX; n.z = n.targetZ; moving.delete(i); }
+      else { n.x += (dx / d) * stepDist; n.z += (dz / d) * stepDist; }
+    }
+    refreshNinja(i);
+    needsFlush = true;
+  }
+  if (needsFlush) flushMatrices();
+}
 
 // =============================================================================
 // FALLING ANIMATION
@@ -860,21 +899,23 @@ const camTgt = new THREE.Vector3(0, 2, 0);
 
 function showWinnerFX(idx) {
   const n = ninjas[idx];
-  winnerSpot.position.set(n.x, 40, n.z);
-  winnerSpot.target.position.set(n.x, 0, n.z);
-  auraRing.position.set(n.x, 0.05, n.z);
-  auraGlow.position.set(n.x, 0.02, n.z);
+  // Use the survivor's TARGET (final) position so the spotlight, aura, and
+  // label appear at center while the survivor is still walking inward.
+  const fx = n.targetX, fz = n.targetZ;
+  winnerSpot.position.set(fx, 40, fz);
+  winnerSpot.target.position.set(fx, 0, fz);
+  auraRing.position.set(fx, 0.05, fz);
+  auraGlow.position.set(fx, 0.02, fz);
   const sc = Math.max(1, n.scale);
-  label.sprite.position.set(n.x, 13 * sc, n.z);
+  label.sprite.position.set(fx, 13 * sc, fz);
   label.sprite.scale.set(20, 5, 1);
   auraRing.visible = true; auraGlow.visible = true; label.sprite.visible = true;
   drawLabel(`#${idx + 1}  SURVIVES`);
-  // Hero shot: come from the south (gate side) and look north toward the
-  // Haiden — keeps the survivor framed in front of the building, not hidden
-  // behind it.
+  // Hero shot: come from the south (gate side) and look north — at n=1000
+  // the survivor lands at the courtyard center, framed against the Haiden.
   camFocus = {
-    target: new THREE.Vector3(n.x, 6 * sc, n.z),
-    pos: new THREE.Vector3(n.x * 0.5, 20 * sc, n.z + 38 * sc),
+    target: new THREE.Vector3(fx, 6 * sc, fz),
+    pos: new THREE.Vector3(fx * 0.5, 20 * sc, fz + 38 * sc),
   };
 }
 function hideWinnerFX() {
@@ -920,14 +961,43 @@ function scaleFor(n) {
   return Math.min(2.5, Math.max(0.25, arc / 0.7));
 }
 
+let lastRevolutionR = -1;
+function getTargetRadius(alive) {
+  if (alive <= 1) return 0;
+  const baseR = radiusFor(N);
+  const bucket = Math.floor(Math.log2(alive));
+  const maxBucket = Math.max(1, Math.floor(Math.log2(N)));
+  return baseR * (bucket / maxBucket);
+}
+function setRevolutionRadius(newR, snap) {
+  for (let i = 0; i < N; i++) {
+    if (ninjas[i].state === 'dead') continue;
+    ninjas[i].targetX = Math.cos(ninjas[i].angle) * newR;
+    ninjas[i].targetZ = Math.sin(ninjas[i].angle) * newR;
+    if (snap) {
+      ninjas[i].x = ninjas[i].targetX;
+      ninjas[i].z = ninjas[i].targetZ;
+      moving.delete(i);
+      refreshNinja(i);
+    } else {
+      moving.add(i);
+    }
+  }
+  lastRevolutionR = newR;
+}
+
 function placeNinjas() {
   const r = radiusFor(N);
   const sc = scaleFor(N);
+  moving.clear();
   for (let i = 0; i < MAX_N; i++) {
     if (i < N) {
       const a = (i / N) * Math.PI * 2 - Math.PI / 2;
+      ninjas[i].angle = a;
       ninjas[i].x = Math.cos(a) * r;
       ninjas[i].z = Math.sin(a) * r;
+      ninjas[i].targetX = ninjas[i].x;
+      ninjas[i].targetZ = ninjas[i].z;
       ninjas[i].yaw = Math.atan2(-ninjas[i].x, -ninjas[i].z);
       ninjas[i].fallAxis.set(Math.cos(a), 0, Math.sin(a)).normalize();
       ninjas[i].fall = 0; ninjas[i].bob = 0; ninjas[i].scale = sc; ninjas[i].state = 'alive';
@@ -938,6 +1008,7 @@ function placeNinjas() {
     }
     refreshNinja(i);
   }
+  lastRevolutionR = r;
   flushMatrices(); flushColors();
 }
 
@@ -954,18 +1025,30 @@ function recompute() {
 }
 
 function applyStateAt(step) {
-  // Reset
-  hideWinnerFX(); falling.clear(); clearSlashes();
+  // Reset everyone to alive at the full starting radius
+  hideWinnerFX(); falling.clear(); clearSlashes(); moving.clear();
+  const baseR = radiusFor(N);
   for (let i = 0; i < N; i++) {
     ninjas[i].fall = 0; ninjas[i].bob = 0; ninjas[i].state = 'alive';
+    ninjas[i].x = Math.cos(ninjas[i].angle) * baseR;
+    ninjas[i].z = Math.sin(ninjas[i].angle) * baseR;
+    ninjas[i].targetX = ninjas[i].x;
+    ninjas[i].targetZ = ninjas[i].z;
     setNinjaState(i, 'alive'); refreshNinja(i);
   }
-  // Apply kills 0..step-1 instantly
+  // Apply kills 0..step-1, snapping each victim to the radius they died at
   for (let s = 0; s < step; s++) {
     const { victim } = killOrder[s];
+    const deathR = getTargetRadius(N - s); // alive count BEFORE this kill
+    ninjas[victim].x = Math.cos(ninjas[victim].angle) * deathR;
+    ninjas[victim].z = Math.sin(ninjas[victim].angle) * deathR;
+    ninjas[victim].targetX = ninjas[victim].x;
+    ninjas[victim].targetZ = ninjas[victim].z;
     ninjas[victim].state = 'dead'; ninjas[victim].fall = 1;
     setNinjaState(victim, 'dead'); refreshNinja(victim);
   }
+  // Snap surviving ninjas to the current revolution's radius
+  setRevolutionRadius(getTargetRadius(N - step), true);
   if (step > 0 && step < totalKills) {
     const k = killOrder[step - 1].killer;
     if (ninjas[k].state !== 'dead') { ninjas[k].state = 'killer'; setNinjaState(k, 'killer'); }
@@ -988,10 +1071,18 @@ function advanceOne() {
   }
   ninjas[killer].state = 'killer'; setNinjaState(killer, 'killer');
   ninjas[victim].state = 'dead';   setNinjaState(victim, 'dead');
+  // Lock victim's death position so future revolutions don't drag them inward
+  ninjas[victim].targetX = ninjas[victim].x;
+  ninjas[victim].targetZ = ninjas[victim].z;
+  moving.delete(victim);
   falling.add(victim);
   spawnSlash(killer, victim);
   flushColors();
   currentStep++;
+  // Survivors step forward whenever the alive count drops into a smaller bucket
+  const alive = N - currentStep;
+  const newR = getTargetRadius(alive);
+  if (newR !== lastRevolutionR) setRevolutionRadius(newR, false);
   if (currentStep === totalKills) { ninjas[survivor].state = 'winner'; setNinjaState(survivor, 'winner'); flushColors(); showWinnerFX(survivor); }
   updateUI();
 }
@@ -1076,6 +1167,19 @@ document.getElementById('playBtn').addEventListener('click', () => {
   isPlaying = !isPlaying; updateUI();
 });
 
+const zoomSlider = document.getElementById('zoomSlider');
+const zoomVal = document.getElementById('zoomVal');
+const _zoomDir = new THREE.Vector3();
+zoomSlider.addEventListener('input', e => {
+  const dist = +e.target.value;
+  zoomVal.textContent = dist;
+  _zoomDir.subVectors(camera.position, controls.target);
+  if (_zoomDir.lengthSq() < 0.0001) _zoomDir.set(0, 0.5, 1);
+  _zoomDir.normalize().multiplyScalar(dist);
+  camera.position.copy(controls.target).add(_zoomDir);
+  camFocus = null; // user override beats the auto hero-shot fly
+});
+
 // =============================================================================
 // LOOP
 // =============================================================================
@@ -1091,6 +1195,7 @@ function animate(now) {
     if (currentStep >= totalKills) isPlaying = false;
   } else { stepAcc = 0; }
 
+  updateMoving(dt);
   updateFalling(dt);
   updateSlashes(dt);
   updatePetals(dt);
@@ -1116,6 +1221,9 @@ function animate(now) {
   } else { victoryT = 0; }
 
   controls.update();
+  // Keep the zoom slider in sync with current camera distance (handles wheel-zoom and the auto hero fly)
+  const _camDist = Math.round(camera.position.distanceTo(controls.target));
+  if (+zoomSlider.value !== _camDist) { zoomSlider.value = _camDist; zoomVal.textContent = _camDist; }
   renderer.render(scene, camera);
   requestAnimationFrame(animate);
 }
