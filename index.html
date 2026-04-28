@@ -2,43 +2,73 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8" />
-<title>1000 Ninjas — Josephus Problem</title>
+<title>Josephus Playground</title>
 <style>
-  html, body { margin: 0; height: 100%; background: #0a0a0f; color: #e6e6e6; font-family: ui-monospace, Menlo, monospace; overflow: hidden; }
-  #ui {
-    position: absolute; top: 12px; left: 12px; z-index: 10;
-    background: rgba(15,15,22,0.85); padding: 14px 16px; border: 1px solid #2a2a3a; border-radius: 8px;
-    min-width: 240px;
+  :root {
+    --bg: #07070d; --panel: rgba(15,15,22,0.88); --border: #2a2a3a;
+    --fg: #e6e6e6; --muted: #888; --accent: #ff5577; --good: #7df9a8; --gold: #ffd24a;
   }
-  #ui h1 { font-size: 14px; margin: 0 0 8px; letter-spacing: 1px; color: #ff5577; }
-  #ui .row { display: flex; justify-content: space-between; gap: 12px; font-size: 12px; margin: 3px 0; }
-  #ui .row span:last-child { color: #7df9a8; }
-  #ui .winner { color: #ffd24a; font-weight: bold; }
-  button {
-    margin-top: 10px; width: 100%; padding: 6px 10px; font-family: inherit;
-    background: #ff5577; color: #fff; border: 0; border-radius: 4px; cursor: pointer;
-  }
-  button:hover { background: #ff7799; }
-  input[type=range] { width: 100%; }
-  #legend { font-size: 11px; color: #888; margin-top: 8px; line-height: 1.5; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg); font-family: ui-monospace, Menlo, monospace; overflow: hidden; }
+  #stage { position: fixed; inset: 0; }
+  .panel { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 12px 14px; }
+  #left  { position: absolute; top: 12px; left: 12px; z-index: 10; width: 280px; }
+  #right { position: absolute; top: 12px; right: 12px; z-index: 10; width: 260px; }
+  h1 { font-size: 13px; margin: 0 0 8px; letter-spacing: 1.5px; color: var(--accent); }
+  h2 { font-size: 11px; margin: 14px 0 6px; letter-spacing: 1px; color: var(--muted); text-transform: uppercase; }
+  .row { display: flex; justify-content: space-between; gap: 12px; font-size: 12px; margin: 3px 0; }
+  .row span:last-child { color: var(--good); }
+  .row.gold span:last-child { color: var(--gold); font-weight: bold; }
+  .ctrl { display: grid; grid-template-columns: 40px 1fr 50px; gap: 8px; align-items: center; font-size: 12px; margin: 6px 0; }
+  .ctrl input[type=range] { width: 100%; }
+  .ctrl span:last-child { text-align: right; color: var(--good); }
+  .btnrow { display: flex; gap: 6px; margin-top: 8px; }
+  button { flex: 1; padding: 6px 0; font-family: inherit; font-size: 12px;
+    background: #1d1d2c; color: var(--fg); border: 1px solid var(--border); border-radius: 4px; cursor: pointer; }
+  button:hover { background: #28283c; border-color: var(--accent); }
+  button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+  button.primary:hover { background: #ff7799; }
+  #timeline { width: 100%; }
+  .math { font-size: 12px; line-height: 1.55; }
+  .math .step { color: var(--muted); }
+  .math .eq { color: var(--fg); }
+  .math .res { color: var(--gold); font-weight: bold; }
+  .math sub, .math sup { font-size: 9px; }
+  .bin { font-family: ui-monospace, Menlo, monospace; letter-spacing: 1px; }
+  .bin b { color: var(--gold); }
 </style>
 </head>
 <body>
-<div id="ui">
-  <h1>1000 NINJAS · JOSEPHUS</h1>
+<div id="stage"></div>
+
+<div id="left" class="panel">
+  <h1>JOSEPHUS · n=1000, k=2</h1>
+
+  <h2>State</h2>
   <div class="row"><span>Alive:</span><span id="alive">1000</span></div>
   <div class="row"><span>Killed:</span><span id="killed">0</span></div>
   <div class="row"><span>Killer →</span><span id="killer">—</span></div>
   <div class="row"><span>Victim ✗</span><span id="victim">—</span></div>
-  <div class="row winner"><span>Survivor:</span><span id="winner">—</span></div>
-  <div class="row"><span>Speed:</span><span id="speedval">50/s</span></div>
-  <input id="speed" type="range" min="1" max="500" value="50" />
-  <button id="restart">Restart</button>
-  <div id="legend">
-    <div>● green = alive · ● red = killer · ✗ gray = dead</div>
-    <div>Formula: J(n) = 2L+1, n = 2^m + L</div>
-    <div>J(1000) = 2·488 + 1 = <b style="color:#ffd24a">977</b></div>
+  <div class="row gold"><span>Survivor:</span><span id="winner">—</span></div>
+
+  <h2>Playback</h2>
+  <input id="timeline" type="range" min="0" max="999" value="0" step="1" style="width:100%" />
+  <div class="row"><span id="stepLabel">step 0 / 999</span><span id="speedLabel">50 / sec</span></div>
+  <div class="ctrl" style="grid-template-columns: 50px 1fr;">
+    <label>Speed</label>
+    <input id="speed" type="range" min="1" max="800" value="50" />
   </div>
+  <div class="btnrow">
+    <button id="restart" title="Restart">⟲</button>
+    <button id="stepBack" title="Step back">◀</button>
+    <button id="playBtn" class="primary" title="Play / Pause">▶</button>
+    <button id="stepFwd" title="Step forward">▶|</button>
+    <button id="end" title="Jump to end">⏭</button>
+  </div>
+</div>
+
+<div id="right" class="panel">
+  <h1>MATH</h1>
+  <div id="math" class="math"></div>
 </div>
 
 <script type="importmap">
@@ -53,163 +83,492 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 
-const N = 1000;
-const RADIUS = 60;
+// =============================================================================
+// CONFIG
+// =============================================================================
+const MAX_N = 2000;
+const RING_R = 95;
 
-// ---- Scene ----
+// =============================================================================
+// SCENE
+// =============================================================================
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x0a0a0f);
-scene.fog = new THREE.Fog(0x0a0a0f, 80, 200);
+scene.background = new THREE.Color(0x07070d);
+scene.fog = new THREE.Fog(0x07070d, 110, 320);
 
 const camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.1, 1000);
-camera.position.set(0, 60, 110);
+camera.position.set(0, 80, 160);
 
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setPixelRatio(window.devicePixelRatio);
 renderer.setSize(window.innerWidth, window.innerHeight);
-document.body.appendChild(renderer.domElement);
+document.getElementById('stage').appendChild(renderer.domElement);
 
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
+controls.target.set(0, 2, 0);
 
-scene.add(new THREE.AmbientLight(0xffffff, 0.5));
-const dir = new THREE.DirectionalLight(0xffffff, 0.8);
-dir.position.set(50, 80, 30);
-scene.add(dir);
+scene.add(new THREE.AmbientLight(0x8090b0, 0.55));
+const moon = new THREE.DirectionalLight(0xc8d6ff, 0.85);
+moon.position.set(40, 100, 30);
+scene.add(moon);
+const rim = new THREE.DirectionalLight(0xff5577, 0.25);
+rim.position.set(-40, 20, -30);
+scene.add(rim);
 
-// Floor ring
+// Floor (THE BUG: don't chain `.rotation` off scene.add — it returns the scene!)
 const floor = new THREE.Mesh(
-  new THREE.RingGeometry(RADIUS - 3, RADIUS + 3, 128),
-  new THREE.MeshBasicMaterial({ color: 0x1a1a2a, side: THREE.DoubleSide })
+  new THREE.CircleGeometry(RING_R + 12, 96),
+  new THREE.MeshStandardMaterial({ color: 0x121220, roughness: 1, metalness: 0 })
 );
 floor.rotation.x = -Math.PI / 2;
 scene.add(floor);
 
-// ---- Ninjas as instanced mesh ----
-const geom = new THREE.ConeGeometry(0.6, 2.4, 6);
-geom.translate(0, 1.2, 0);
-const mat = new THREE.MeshStandardMaterial({ vertexColors: false });
-const mesh = new THREE.InstancedMesh(geom, mat, N);
-mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+const ring = new THREE.Mesh(
+  new THREE.RingGeometry(RING_R - 1.5, RING_R + 1.5, 128),
+  new THREE.MeshBasicMaterial({ color: 0x2a2a3a, side: THREE.DoubleSide })
+);
+ring.rotation.x = -Math.PI / 2;
+ring.position.y = 0.01;
+scene.add(ring);
 
-const COLOR_ALIVE  = new THREE.Color(0x33dd66);
-const COLOR_DEAD   = new THREE.Color(0x222233);
-const COLOR_KILLER = new THREE.Color(0xff3355);
-const COLOR_WINNER = new THREE.Color(0xffd24a);
+// =============================================================================
+// NINJA PARTS (8 InstancedMeshes, white-base materials, instanceColor drives look)
+// =============================================================================
+const matBody   = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85 });
+const matHead   = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.8 });
+const matBand   = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.55 });
+const matKatana = new THREE.MeshStandardMaterial({ color: 0xffffff, metalness: 0.7, roughness: 0.3 });
 
-const dummy = new THREE.Object3D();
-const positions = [];
-
-for (let i = 0; i < N; i++) {
-  const a = (i / N) * Math.PI * 2 - Math.PI / 2;
-  const x = Math.cos(a) * RADIUS;
-  const z = Math.sin(a) * RADIUS;
-  positions.push({ x, z, a });
-  dummy.position.set(x, 0, z);
-  dummy.lookAt(0, 0, 0);
-  dummy.updateMatrix();
-  mesh.setMatrixAt(i, dummy.matrix);
-  mesh.setColorAt(i, COLOR_ALIVE);
-}
-mesh.instanceMatrix.needsUpdate = true;
-mesh.instanceColor.needsUpdate = true;
-scene.add(mesh);
-
-// Highlight beam from killer to victim
-const beamMat = new THREE.LineBasicMaterial({ color: 0xff5577 });
-const beamGeom = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]);
-const beam = new THREE.Line(beamGeom, beamMat);
-beam.visible = false;
-scene.add(beam);
-
-// ---- Simulation ----
-let alive, killed, lastKiller, lastVictim, winner;
-function reset() {
-  alive = Array.from({ length: N }, (_, i) => i); // 0-indexed
-  killed = 0;
-  lastKiller = null;
-  lastVictim = null;
-  winner = null;
-  for (let i = 0; i < N; i++) mesh.setColorAt(i, COLOR_ALIVE);
-  mesh.instanceColor.needsUpdate = true;
-  beam.visible = false;
-  updateUI();
+function localMat(x, y, z, rx = 0, ry = 0, rz = 0) {
+  const m = new THREE.Matrix4();
+  m.compose(
+    new THREE.Vector3(x, y, z),
+    new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)),
+    new THREE.Vector3(1, 1, 1)
+  );
+  return m;
 }
 
-// In Josephus k=2, every other survivor in the circle kills the next.
-// Use a pointer-based approach: each "step" advances killer by 1 alive then kills next alive.
-let killerIdx = 0; // index into `alive` array
-function step() {
-  if (alive.length <= 1) {
-    if (alive.length === 1 && winner === null) {
-      winner = alive[0];
-      mesh.setColorAt(winner, COLOR_WINNER);
-      mesh.instanceColor.needsUpdate = true;
-      beam.visible = false;
-      updateUI();
-    }
-    return;
-  }
-  const killer = alive[killerIdx % alive.length];
-  const victimIdx = (killerIdx + 1) % alive.length;
-  const victim = alive[victimIdx];
+const PARTS = [
+  { key: 'torso',  geom: new THREE.BoxGeometry(0.55, 1.4, 0.35),  mat: matBody,   local: localMat(0,    1.95, 0) },
+  { key: 'head',   geom: new THREE.SphereGeometry(0.32, 10, 10),  mat: matHead,   local: localMat(0,    3.0,  0) },
+  { key: 'band',   geom: new THREE.BoxGeometry(0.72, 0.13, 0.72), mat: matBand,   local: localMat(0,    3.18, 0) },
+  { key: 'legL',   geom: new THREE.BoxGeometry(0.2, 1.25, 0.2),   mat: matBody,   local: localMat(-0.16,0.62, 0) },
+  { key: 'legR',   geom: new THREE.BoxGeometry(0.2, 1.25, 0.2),   mat: matBody,   local: localMat( 0.16,0.62, 0) },
+  { key: 'armL',   geom: new THREE.BoxGeometry(0.18, 1.05, 0.18), mat: matBody,   local: localMat(-0.42,2.1,  0,  0,0, 0.15) },
+  { key: 'armR',   geom: new THREE.BoxGeometry(0.18, 1.05, 0.18), mat: matBody,   local: localMat( 0.42,2.1,  0,  0,0,-0.15) },
+  { key: 'katana', geom: new THREE.BoxGeometry(0.07, 2.0, 0.07),  mat: matKatana, local: localMat( 0.62,2.6,  0.05,0,0,-0.55) },
+];
 
-  // remove victim
-  alive.splice(victimIdx, 1);
-  killed++;
-
-  // if we removed someone before the killer, killerIdx stays same; else advance
-  if (victimIdx > killerIdx) {
-    killerIdx = (killerIdx + 1) % alive.length;
-  } else {
-    // victim was at index 0 (wrapped), killer index shifts down by 1
-    killerIdx = killerIdx % alive.length;
-  }
-
-  // visual updates
-  if (lastKiller !== null) mesh.setColorAt(lastKiller, COLOR_ALIVE);
-  mesh.setColorAt(victim, COLOR_DEAD);
-  mesh.setColorAt(killer, COLOR_KILLER);
-  mesh.instanceColor.needsUpdate = true;
-
-  const p1 = positions[killer], p2 = positions[victim];
-  beamGeom.setFromPoints([
-    new THREE.Vector3(p1.x, 1.5, p1.z),
-    new THREE.Vector3(p2.x, 1.5, p2.z),
-  ]);
-  beam.visible = true;
-
-  lastKiller = killer;
-  lastVictim = victim;
-  updateUI();
-}
-
-function updateUI() {
-  document.getElementById('alive').textContent = alive.length;
-  document.getElementById('killed').textContent = killed;
-  document.getElementById('killer').textContent = lastKiller === null ? '—' : `#${lastKiller + 1}`;
-  document.getElementById('victim').textContent = lastVictim === null ? '—' : `#${lastVictim + 1}`;
-  document.getElementById('winner').textContent = winner === null ? '—' : `#${winner + 1}`;
-}
-
-// ---- Loop ----
-let speed = 50; // kills/sec
-let acc = 0, last = performance.now();
-document.getElementById('speed').addEventListener('input', e => {
-  speed = +e.target.value;
-  document.getElementById('speedval').textContent = speed + '/s';
+const parts = PARTS.map(p => {
+  const inst = new THREE.InstancedMesh(p.geom, p.mat, MAX_N);
+  inst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  scene.add(inst);
+  return { ...p, inst };
 });
-document.getElementById('restart').addEventListener('click', () => { killerIdx = 0; reset(); });
 
-function animate(now) {
-  const dt = (now - last) / 1000;
-  last = now;
-  acc += dt * speed;
-  while (acc >= 1 && alive.length > 1) {
-    step();
-    acc -= 1;
+const STATE_COLORS = {
+  alive:  { torso:0x141420, head:0x1a1a26, band:0xcc2244, legL:0x141420, legR:0x141420, armL:0x141420, armR:0x141420, katana:0xc0c8d0 },
+  dead:   { torso:0x070710, head:0x070710, band:0x180004, legL:0x070710, legR:0x070710, armL:0x070710, armR:0x070710, katana:0x303038 },
+  killer: { torso:0x2a1a14, head:0x2a1a14, band:0xff7733, legL:0x2a1a14, legR:0x2a1a14, armL:0x2a1a14, armR:0x2a1a14, katana:0xffeebb },
+  winner: { torso:0xffd24a, head:0xffd24a, band:0xfff0b0, legL:0xffd24a, legR:0xffd24a, armL:0xffd24a, armR:0xffd24a, katana:0xfff7c8 },
+  hidden: { torso:0x000000, head:0x000000, band:0x000000, legL:0x000000, legR:0x000000, armL:0x000000, armR:0x000000, katana:0x000000 },
+};
+
+const _tmpC = new THREE.Color();
+function setNinjaState(i, state) {
+  const c = STATE_COLORS[state];
+  for (const p of parts) { _tmpC.setHex(c[p.key]); p.inst.setColorAt(i, _tmpC); }
+}
+function flushColors() { for (const p of parts) if (p.inst.instanceColor) p.inst.instanceColor.needsUpdate = true; }
+function flushMatrices() { for (const p of parts) p.inst.instanceMatrix.needsUpdate = true; }
+
+// Per-ninja state
+const ninjas = [];
+for (let i = 0; i < MAX_N; i++) {
+  ninjas.push({ x: 0, z: 0, yaw: 0, fall: 0, scale: 0, bob: 0, state: 'alive', fallAxis: new THREE.Vector3(1, 0, 0) });
+}
+
+const _q1 = new THREE.Quaternion();
+const _q2 = new THREE.Quaternion();
+const _v = new THREE.Vector3();
+const _s = new THREE.Vector3();
+const _base = new THREE.Matrix4();
+const _final = new THREE.Matrix4();
+
+function refreshNinja(i) {
+  const n = ninjas[i];
+  _q1.setFromAxisAngle(new THREE.Vector3(0, 1, 0), n.yaw);
+  _q2.setFromAxisAngle(n.fallAxis, n.fall * (Math.PI / 2));
+  _q1.premultiply(_q2);
+  _v.set(n.x, n.bob, n.z);
+  _s.setScalar(n.scale);
+  _base.compose(_v, _q1, _s);
+  for (const p of parts) {
+    _final.multiplyMatrices(_base, p.local);
+    p.inst.setMatrixAt(i, _final);
   }
-  if (alive.length <= 1) acc = 0;
+}
+
+// =============================================================================
+// SLASH POOL
+// =============================================================================
+const SLASH_POOL = 48;
+const SLASH_LIFE = 0.22;
+const slashes = [];
+for (let i = 0; i < SLASH_POOL; i++) {
+  const mat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending });
+  const mesh = new THREE.Mesh(new THREE.BufferGeometry(), mat);
+  mesh.visible = false; mesh.frustumCulled = false;
+  scene.add(mesh);
+  slashes.push({ mesh, mat, life: SLASH_LIFE + 1 });
+}
+let slashCursor = 0;
+function spawnSlash(killer, victim) {
+  const k = ninjas[killer], v = ninjas[victim];
+  const p1 = new THREE.Vector3(k.x, 3.2 * k.scale, k.z);
+  const p2 = new THREE.Vector3(v.x, 2.2 * v.scale, v.z);
+  const mid = p1.clone().lerp(p2, 0.55); mid.y += 4.2;
+  const curve = new THREE.QuadraticBezierCurve3(p1, mid, p2);
+  const slot = slashes[slashCursor];
+  slashCursor = (slashCursor + 1) % SLASH_POOL;
+  slot.mesh.geometry.dispose();
+  slot.mesh.geometry = new THREE.TubeGeometry(curve, 22, 0.13, 6, false);
+  slot.mesh.visible = true; slot.mat.opacity = 1; slot.life = 0;
+}
+function updateSlashes(dt) {
+  for (const s of slashes) {
+    if (s.life >= SLASH_LIFE) { if (s.mesh.visible) { s.mesh.visible = false; s.mat.opacity = 0; } continue; }
+    s.life += dt;
+    const t = Math.min(1, s.life / SLASH_LIFE);
+    s.mat.opacity = (1 - t) * (1 - t);
+  }
+}
+function clearSlashes() { for (const s of slashes) { s.mesh.visible = false; s.mat.opacity = 0; s.life = SLASH_LIFE + 1; } }
+
+// =============================================================================
+// FALLING ANIMATION
+// =============================================================================
+const falling = new Set();
+function updateFalling(dt) {
+  if (falling.size === 0) return;
+  const v = 6.0;
+  for (const i of falling) {
+    const n = ninjas[i];
+    n.fall = Math.min(1, n.fall + dt * v);
+    refreshNinja(i);
+    if (n.fall >= 1) falling.delete(i);
+  }
+  flushMatrices();
+}
+
+// =============================================================================
+// WINNER FX
+// =============================================================================
+const winnerSpot = new THREE.SpotLight(0xffd24a, 0, 80, Math.PI / 9, 0.5, 1.4);
+winnerSpot.position.set(0, 35, 0);
+scene.add(winnerSpot);
+scene.add(winnerSpot.target);
+
+const auraRing = new THREE.Mesh(
+  new THREE.RingGeometry(1.4, 2.1, 64),
+  new THREE.MeshBasicMaterial({ color: 0xffd24a, transparent: true, opacity: 0, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false })
+);
+auraRing.rotation.x = -Math.PI / 2;
+auraRing.visible = false;
+scene.add(auraRing);
+
+const auraGlow = new THREE.Mesh(
+  new THREE.CircleGeometry(3.5, 48),
+  new THREE.MeshBasicMaterial({ color: 0xffd24a, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false })
+);
+auraGlow.rotation.x = -Math.PI / 2;
+auraGlow.position.y = 0.02;
+auraGlow.visible = false;
+scene.add(auraGlow);
+
+function makeLabel() {
+  const cv = document.createElement('canvas'); cv.width = 1024; cv.height = 256;
+  const ctx = cv.getContext('2d');
+  const tex = new THREE.CanvasTexture(cv); tex.minFilter = THREE.LinearFilter;
+  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false, depthWrite: false }));
+  sprite.scale.set(28, 7, 1); sprite.renderOrder = 999; sprite.visible = false;
+  return { sprite, ctx, cv, tex };
+}
+const label = makeLabel();
+scene.add(label.sprite);
+function drawLabel(text) {
+  const { ctx, cv, tex } = label;
+  ctx.clearRect(0, 0, cv.width, cv.height);
+  ctx.font = 'bold 110px ui-monospace, Menlo, monospace';
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.shadowColor = 'rgba(255,210,74,0.9)'; ctx.shadowBlur = 32;
+  ctx.fillStyle = '#ffe48a';
+  ctx.fillText(text, cv.width / 2, cv.height / 2);
+  ctx.shadowBlur = 0; ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(120,60,0,0.6)';
+  ctx.strokeText(text, cv.width / 2, cv.height / 2);
+  tex.needsUpdate = true;
+}
+
+let camFocus = null;
+const camPos = new THREE.Vector3(0, 80, 160);
+const camTgt = new THREE.Vector3(0, 2, 0);
+
+function showWinnerFX(idx) {
+  const n = ninjas[idx];
+  winnerSpot.position.set(n.x, 40, n.z);
+  winnerSpot.target.position.set(n.x, 0, n.z);
+  auraRing.position.set(n.x, 0.05, n.z);
+  auraGlow.position.set(n.x, 0.02, n.z);
+  const sc = Math.max(1, n.scale);
+  label.sprite.position.set(n.x, 13 * sc, n.z);
+  label.sprite.scale.set(20, 5, 1);
+  auraRing.visible = true; auraGlow.visible = true; label.sprite.visible = true;
+  drawLabel(`#${idx + 1}  SURVIVES`);
+  const out = new THREE.Vector3(n.x, 0, n.z).normalize();
+  const dist = 75 * sc;
+  camFocus = {
+    target: new THREE.Vector3(n.x, 5 * sc, n.z),
+    pos: new THREE.Vector3(n.x + out.x * dist, 32 * sc, n.z + out.z * dist),
+  };
+}
+function hideWinnerFX() {
+  auraRing.visible = false; auraGlow.visible = false; label.sprite.visible = false;
+  winnerSpot.intensity = 0; camFocus = null;
+}
+
+// =============================================================================
+// JOSEPHUS COMPUTATION
+// =============================================================================
+function computeKillOrder(n, k) {
+  // 1-indexed circular linked list
+  const next = new Array(n + 1), prev = new Array(n + 1);
+  for (let i = 1; i <= n; i++) { next[i] = i === n ? 1 : i + 1; prev[i] = i === 1 ? n : i - 1; }
+  const kills = [];
+  let cur = 1;
+  while (next[cur] !== cur) {
+    let v = cur;
+    for (let i = 0; i < k - 1; i++) v = next[v];
+    const killer = prev[v];
+    kills.push({ killer: killer - 1, victim: v - 1 });
+    next[prev[v]] = next[v];
+    prev[next[v]] = prev[v];
+    cur = next[v];
+  }
+  return { kills, survivor: cur - 1 };
+}
+
+// =============================================================================
+// PLAYBACK STATE
+// =============================================================================
+let N = 1000, K = 2;
+let killOrder = [], survivor = 0, totalKills = 0;
+let currentStep = 0;
+let isPlaying = false;
+let speed = 50;
+let stepAcc = 0;
+
+function radiusFor(n) { return Math.min(RING_R, Math.max(20, RING_R * Math.sqrt(n / 1000))); }
+function scaleFor(n) {
+  const r = radiusFor(n);
+  const arc = (2 * Math.PI * r) / n;
+  return Math.min(2.5, Math.max(0.25, arc / 0.7));
+}
+
+function placeNinjas() {
+  const r = radiusFor(N);
+  const sc = scaleFor(N);
+  for (let i = 0; i < MAX_N; i++) {
+    if (i < N) {
+      const a = (i / N) * Math.PI * 2 - Math.PI / 2;
+      ninjas[i].x = Math.cos(a) * r;
+      ninjas[i].z = Math.sin(a) * r;
+      ninjas[i].yaw = Math.atan2(-ninjas[i].x, -ninjas[i].z);
+      ninjas[i].fallAxis.set(Math.cos(a), 0, Math.sin(a)).normalize();
+      ninjas[i].fall = 0; ninjas[i].bob = 0; ninjas[i].scale = sc; ninjas[i].state = 'alive';
+      setNinjaState(i, 'alive');
+    } else {
+      ninjas[i].fall = 0; ninjas[i].bob = 0; ninjas[i].scale = 0; ninjas[i].state = 'hidden';
+      setNinjaState(i, 'hidden');
+    }
+    refreshNinja(i);
+  }
+  flushMatrices(); flushColors();
+}
+
+function recompute() {
+  const out = computeKillOrder(N, K);
+  killOrder = out.kills; survivor = out.survivor; totalKills = killOrder.length;
+  currentStep = 0;
+  placeNinjas();
+  clearSlashes(); falling.clear();
+  hideWinnerFX();
+  document.getElementById('timeline').max = totalKills;
+  document.getElementById('timeline').value = 0;
+  updateUI(); renderMath();
+}
+
+function applyStateAt(step) {
+  // Reset
+  hideWinnerFX(); falling.clear(); clearSlashes();
+  for (let i = 0; i < N; i++) {
+    ninjas[i].fall = 0; ninjas[i].bob = 0; ninjas[i].state = 'alive';
+    setNinjaState(i, 'alive'); refreshNinja(i);
+  }
+  // Apply kills 0..step-1 instantly
+  for (let s = 0; s < step; s++) {
+    const { victim } = killOrder[s];
+    ninjas[victim].state = 'dead'; ninjas[victim].fall = 1;
+    setNinjaState(victim, 'dead'); refreshNinja(victim);
+  }
+  if (step > 0 && step < totalKills) {
+    const k = killOrder[step - 1].killer;
+    if (ninjas[k].state !== 'dead') { ninjas[k].state = 'killer'; setNinjaState(k, 'killer'); }
+  }
+  if (step === totalKills && totalKills > 0) {
+    ninjas[survivor].state = 'winner'; setNinjaState(survivor, 'winner');
+    showWinnerFX(survivor);
+  }
+  currentStep = step;
+  flushColors(); flushMatrices();
+  updateUI();
+}
+
+function advanceOne() {
+  if (currentStep >= totalKills) return;
+  const { killer, victim } = killOrder[currentStep];
+  if (currentStep > 0) {
+    const prev = killOrder[currentStep - 1].killer;
+    if (ninjas[prev].state === 'killer') { ninjas[prev].state = 'alive'; setNinjaState(prev, 'alive'); }
+  }
+  ninjas[killer].state = 'killer'; setNinjaState(killer, 'killer');
+  ninjas[victim].state = 'dead';   setNinjaState(victim, 'dead');
+  falling.add(victim);
+  spawnSlash(killer, victim);
+  flushColors();
+  currentStep++;
+  if (currentStep === totalKills) { ninjas[survivor].state = 'winner'; setNinjaState(survivor, 'winner'); flushColors(); showWinnerFX(survivor); }
+  updateUI();
+}
+
+// =============================================================================
+// UI
+// =============================================================================
+function updateUI() {
+  document.getElementById('alive').textContent = N - currentStep;
+  document.getElementById('killed').textContent = currentStep;
+  const lastK = currentStep > 0 ? killOrder[currentStep - 1] : null;
+  document.getElementById('killer').textContent = lastK ? `#${lastK.killer + 1}` : '—';
+  document.getElementById('victim').textContent = lastK ? `#${lastK.victim + 1}` : '—';
+  document.getElementById('winner').textContent = currentStep === totalKills ? `#${survivor + 1}` : '—';
+  document.getElementById('timeline').value = currentStep;
+  document.getElementById('stepLabel').textContent = `step ${currentStep} / ${totalKills}`;
+  document.getElementById('playBtn').textContent = isPlaying ? '❚❚ Pause' : '▶ Play';
+}
+
+function renderMath() {
+  const panel = document.getElementById('math');
+  if (K === 2) {
+    let m = 1, exp = 0;
+    while (m * 2 <= N) { m *= 2; exp++; }
+    const L = N - m;
+    const J = 2 * L + 1;
+    const bin = N.toString(2);
+    const rotated = J.toString(2).padStart(bin.length, '0');
+    panel.innerHTML = `
+      <h2 style="margin-top:0">Closed form (k=2)</h2>
+      <div class="step">Find largest 2<sup>m</sup> ≤ n:</div>
+      <div class="eq">2<sup>${exp}</sup> = ${m}</div>
+      <div class="step" style="margin-top:6px">L = n − 2<sup>m</sup>:</div>
+      <div class="eq">L = ${N} − ${m} = <b>${L}</b></div>
+      <div class="step" style="margin-top:6px">Survivor:</div>
+      <div class="eq">J(n) = 2L + 1 = <span class="res">${J}</span></div>
+      <h2>Binary trick</h2>
+      <div class="bin">${N} = ${bin}</div>
+      <div class="step" style="text-align:center">↻ rotate leading 1 to end</div>
+      <div class="bin">${J} = <b>${rotated}</b></div>`;
+  } else {
+    // Recurrence
+    let J = 0;
+    const trace = [];
+    for (let i = 2; i <= N; i++) {
+      J = (J + K) % i;
+      if (i >= N - 4) trace.push(`J(${i}) = ${J}`);
+    }
+    panel.innerHTML = `
+      <h2 style="margin-top:0">Recurrence (k=${K})</h2>
+      <div class="eq">J(n) = (J(n−1) + k) mod n</div>
+      <div class="step" style="margin-top:6px">J(1) = 0</div>
+      ${trace.map(t => `<div class="eq">${t}</div>`).join('')}
+      <div class="step" style="margin-top:6px">Survivor (1-indexed):</div>
+      <div class="eq">J(${N}) + 1 = <span class="res">${J + 1}</span></div>`;
+  }
+}
+
+// Default overview camera position — used on init and on restart
+const DEFAULT_CAM_POS = new THREE.Vector3(0, 80, 160);
+const DEFAULT_CAM_TGT = new THREE.Vector3(0, 2, 0);
+function snapCameraToOverview() {
+  camFocus = null;
+  camPos.copy(DEFAULT_CAM_POS); camTgt.copy(DEFAULT_CAM_TGT);
+  camera.position.copy(camPos); controls.target.copy(camTgt);
+}
+
+document.getElementById('speed').addEventListener('input', e => {
+  speed = +e.target.value; document.getElementById('speedLabel').textContent = `${speed} / sec`;
+});
+document.getElementById('timeline').addEventListener('input', e => {
+  isPlaying = false; applyStateAt(+e.target.value);
+});
+document.getElementById('restart').addEventListener('click', () => {
+  isPlaying = false; applyStateAt(0); snapCameraToOverview();
+});
+document.getElementById('end').addEventListener('click', () => { isPlaying = false; applyStateAt(totalKills); });
+document.getElementById('stepFwd').addEventListener('click', () => { isPlaying = false; if (currentStep < totalKills) advanceOne(); });
+document.getElementById('stepBack').addEventListener('click', () => { isPlaying = false; if (currentStep > 0) applyStateAt(currentStep - 1); });
+document.getElementById('playBtn').addEventListener('click', () => {
+  if (currentStep >= totalKills) applyStateAt(0);
+  isPlaying = !isPlaying; updateUI();
+});
+
+// =============================================================================
+// LOOP
+// =============================================================================
+let last = performance.now();
+let victoryT = 0;
+function animate(now) {
+  const dt = Math.min(0.1, (now - last) / 1000); last = now;
+
+  if (isPlaying && currentStep < totalKills) {
+    stepAcc += dt * speed;
+    let safety = 400;
+    while (stepAcc >= 1 && currentStep < totalKills && safety-- > 0) { advanceOne(); stepAcc -= 1; }
+    if (currentStep >= totalKills) isPlaying = false;
+  } else { stepAcc = 0; }
+
+  updateFalling(dt);
+  updateSlashes(dt);
+
+  if (ninjas[survivor]?.state === 'winner') {
+    victoryT += dt;
+    const n = ninjas[survivor];
+    n.scale = THREE.MathUtils.lerp(n.scale, scaleFor(N) * 1.7, Math.min(1, dt * 2));
+    n.bob = Math.sin(victoryT * 2) * 0.15 + 0.05;
+    refreshNinja(survivor); flushMatrices();
+    const pulse = 0.6 + 0.4 * Math.sin(victoryT * 4);
+    winnerSpot.intensity = THREE.MathUtils.lerp(winnerSpot.intensity, 4.5 + pulse * 2, Math.min(1, dt * 3));
+    auraRing.material.opacity = 0.55 + pulse * 0.4;
+    auraGlow.material.opacity = 0.18 + pulse * 0.18;
+    auraRing.scale.setScalar(1 + pulse * 0.25);
+    if (camFocus) {
+      camPos.lerp(camFocus.pos, Math.min(1, dt * 1.4));
+      camTgt.lerp(camFocus.target, Math.min(1, dt * 1.4));
+      camera.position.copy(camPos);
+      controls.target.copy(camTgt);
+      if (camera.position.distanceTo(camFocus.pos) < 0.3) camFocus = null;
+    }
+  } else { victoryT = 0; }
 
   controls.update();
   renderer.render(scene, camera);
@@ -222,7 +581,7 @@ window.addEventListener('resize', () => {
   renderer.setSize(window.innerWidth, window.innerHeight);
 });
 
-reset();
+recompute();
 requestAnimationFrame(animate);
 </script>
 </body>
