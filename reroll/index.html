@@ -1,0 +1,588 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<title>One-Reroll Die · Optimal Strategy</title>
+<style>
+  :root {
+    --bg: #0e1118; --panel: rgba(15,18,24,0.88); --border: #2a3040;
+    --fg: #e6e6e6; --muted: #889; --accent: #e8c060; --good: #7df9a8; --gold: #ffd24a;
+    --you: #6ad0f0; --keep: #b08fe0; --reroll: #d56a8a;
+  }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg); font-family: ui-monospace, Menlo, monospace; overflow: hidden; }
+  #stage { position: fixed; inset: 0; }
+  .panel { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 12px 14px; }
+  #left  { position: absolute; top: 12px; left: 12px; z-index: 10; width: 280px; }
+  #right { position: absolute; top: 12px; right: 12px; z-index: 10; width: 300px; }
+  h1 { font-size: 13px; margin: 0 0 8px; letter-spacing: 1.5px; color: var(--accent); }
+  h2 { font-size: 11px; margin: 14px 0 6px; letter-spacing: 1px; color: var(--muted); text-transform: uppercase; }
+  .row { display: flex; justify-content: space-between; gap: 12px; font-size: 12px; margin: 3px 0; }
+  .row span:last-child { color: var(--good); }
+  .row.gold span:last-child { color: var(--gold); font-weight: bold; }
+  .row.you span:last-child { color: var(--you); font-weight: bold; }
+  .row.keep span:last-child { color: var(--keep); }
+  .row.reroll span:last-child { color: var(--reroll); }
+  .ctrl { display: grid; grid-template-columns: 60px 1fr 30px; gap: 8px; align-items: center; font-size: 12px; margin: 6px 0; }
+  .ctrl input[type=range] { width: 100%; }
+  .ctrl span:last-child { text-align: right; color: var(--good); }
+  .btnrow { display: flex; gap: 6px; margin-top: 8px; }
+  button { flex: 1; padding: 8px 0; font-family: inherit; font-size: 12px;
+    background: #1d2330; color: var(--fg); border: 1px solid var(--border); border-radius: 4px; cursor: pointer; }
+  button:hover { background: #28304a; border-color: var(--accent); }
+  button:disabled { opacity: 0.4; cursor: not-allowed; }
+  button.primary { background: var(--accent); color: #1a0d00; border-color: var(--accent); font-weight: bold; }
+  button.primary:hover:not(:disabled) { background: #ffd47a; }
+  button.keep { background: var(--keep); color: #1a0d00; border-color: var(--keep); font-weight: bold; }
+  button.reroll { background: var(--reroll); color: #1a0d00; border-color: var(--reroll); font-weight: bold; }
+  .math { font-size: 12px; line-height: 1.55; }
+  .math .step { color: var(--muted); }
+  .math .eq { color: var(--fg); }
+  .math .res { color: var(--gold); font-weight: bold; }
+  canvas.chart { display: block; width: 100%; height: 100px; background: rgba(0,0,0,0.25); border-radius: 4px; margin-top: 6px; }
+  .legend { display: flex; gap: 10px; font-size: 10px; color: var(--muted); margin-top: 4px; flex-wrap: wrap; }
+  .legend i { display: inline-block; width: 10px; height: 2px; vertical-align: middle; margin-right: 4px; }
+  .verdict { font-size: 11px; padding: 6px; margin-top: 6px; border-radius: 4px; text-align: center; line-height: 1.4; }
+  .verdict.right { background: rgba(125,249,168,0.12); color: var(--good); border: 1px solid rgba(125,249,168,0.3); }
+  .verdict.wrong { background: rgba(213,106,138,0.12); color: var(--reroll); border: 1px solid rgba(213,106,138,0.3); }
+  .verdict.tie { background: rgba(232,192,96,0.12); color: var(--accent); border: 1px solid rgba(232,192,96,0.3); }
+</style>
+</head>
+<body>
+<div id="stage"></div>
+
+<div id="left" class="panel">
+  <h1>ONE-REROLL DIE</h1>
+  <p style="font-size:11px;color:var(--muted);margin:4px 0 0;line-height:1.5;">
+    Roll a die. Keep your roll, or reroll once and take the new value. What's the optimal strategy?
+  </p>
+
+  <h2>This round</h2>
+  <div class="row"><span>First roll:</span><span id="firstRoll">—</span></div>
+  <div class="row"><span>Decision:</span><span id="decision">—</span></div>
+  <div class="row"><span>Second roll:</span><span id="secondRoll">—</span></div>
+  <div class="row gold"><span>Final value:</span><span id="finalVal">—</span></div>
+  <div id="verdict"></div>
+
+  <h2>Play</h2>
+  <div class="btnrow">
+    <button id="rollBtn" class="primary">🎲 Roll</button>
+  </div>
+  <div class="btnrow" id="choiceRow" style="display:none">
+    <button id="keepBtn" class="keep">Keep</button>
+    <button id="rerollBtn" class="reroll">Reroll</button>
+  </div>
+
+  <h2>Auto-simulate</h2>
+  <div class="btnrow">
+    <button id="run100">+100</button>
+    <button id="run1000">+1000</button>
+    <button id="reset">⟲ Reset</button>
+  </div>
+</div>
+
+<div id="right" class="panel">
+  <h1>MATH</h1>
+  <div class="math">
+    <div class="step">Expected value of a fresh roll:</div>
+    <div class="eq" style="text-align:center;margin:4px 0">E[reroll] = (1+2+3+4+5+6)/6 = <b>3.5</b></div>
+    <div class="step" style="margin-top:6px">Keep if your roll beats the expected reroll. So:</div>
+    <div class="eq" style="text-align:center;margin:4px 0;color:var(--gold);font-weight:bold">Keep on 4, 5, 6 · Reroll on 1, 2, 3</div>
+    <div class="step" style="margin-top:6px">Expected earnings under that rule:</div>
+    <div class="eq" style="text-align:center;margin:4px 0">½·(4+5+6)/3 + ½·3.5 = <span class="res">$4.25</span></div>
+  </div>
+
+  <h2>Threshold sweep · E[earnings] vs reroll-if-below</h2>
+  <canvas id="thresholdChart" class="chart" width="600" height="160"></canvas>
+  <div class="legend">
+    <span><i style="background:var(--accent)"></i>E[strategy]</span>
+    <span><i style="background:var(--gold)"></i>peak (T = 4)</span>
+  </div>
+
+  <h2>Cumulative earnings</h2>
+  <canvas id="cumChart" class="chart" width="600" height="200"></canvas>
+  <div class="legend">
+    <span><i style="background:var(--you)"></i>You</span>
+    <span><i style="background:var(--gold)"></i>Optimal (≥4)</span>
+    <span><i style="background:var(--keep)"></i>Always Keep</span>
+    <span><i style="background:var(--reroll)"></i>Always Reroll</span>
+  </div>
+
+  <h2>Stats</h2>
+  <div class="row you"><span>You · mean / round:</span><span id="youMean">—</span></div>
+  <div class="row gold"><span>Optimal · mean:</span><span id="optMean">—</span></div>
+  <div class="row keep"><span>Always Keep · mean:</span><span id="keepMean">—</span></div>
+  <div class="row reroll"><span>Always Reroll · mean:</span><span id="rerollMean">—</span></div>
+  <div class="row"><span>Rounds played:</span><span id="rounds">0</span></div>
+</div>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://unpkg.com/three@0.160.0/build/three.module.js"
+  }
+}
+</script>
+<script type="module">
+import * as THREE from 'three';
+
+// =============================================================================
+// SCENE
+// =============================================================================
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x0e1118);
+scene.fog = new THREE.Fog(0x0e1118, 24, 70);
+
+const camera = new THREE.PerspectiveCamera(40, window.innerWidth / window.innerHeight, 0.1, 200);
+camera.position.set(0, 7, 12);
+camera.lookAt(0, 1.5, 0);
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(window.devicePixelRatio);
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+document.getElementById('stage').appendChild(renderer.domElement);
+
+scene.add(new THREE.AmbientLight(0xffffff, 0.55));
+const sun = new THREE.DirectionalLight(0xfff4d8, 1.2);
+sun.position.set(5, 12, 6);
+sun.castShadow = true;
+sun.shadow.mapSize.set(1024, 1024);
+sun.shadow.camera.left = -10; sun.shadow.camera.right = 10;
+sun.shadow.camera.top = 10; sun.shadow.camera.bottom = -10;
+scene.add(sun);
+scene.add(new THREE.DirectionalLight(0x90b0d0, 0.3).translateY(8));
+
+// Felt table
+const table = new THREE.Mesh(
+  new THREE.CircleGeometry(20, 64),
+  new THREE.MeshStandardMaterial({ color: 0x1a3a2a, roughness: 0.95 })
+);
+table.rotation.x = -Math.PI / 2;
+table.receiveShadow = true;
+scene.add(table);
+
+// =============================================================================
+// DIE
+// =============================================================================
+function makePipFace(value, accent) {
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = 256;
+  const ctx = cv.getContext('2d');
+  ctx.fillStyle = '#f6f0e0';
+  ctx.fillRect(0, 0, 256, 256);
+  ctx.strokeStyle = '#3a3530';
+  ctx.lineWidth = 6;
+  ctx.strokeRect(3, 3, 250, 250);
+  // Inner edge
+  ctx.strokeStyle = '#dad2bb';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(16, 16, 224, 224);
+  const positions = {
+    1: [[128, 128]],
+    2: [[80, 80], [176, 176]],
+    3: [[80, 80], [128, 128], [176, 176]],
+    4: [[80, 80], [176, 80], [80, 176], [176, 176]],
+    5: [[80, 80], [176, 80], [128, 128], [80, 176], [176, 176]],
+    6: [[72, 80], [184, 80], [72, 128], [184, 128], [72, 176], [184, 176]],
+  };
+  ctx.fillStyle = value === 1 ? '#c2421a' : '#1a1410';
+  for (const [x, y] of positions[value]) {
+    ctx.beginPath();
+    ctx.arc(x, y, 22, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(0,0,0,0.3)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+  }
+  const tex = new THREE.CanvasTexture(cv);
+  tex.anisotropy = 4;
+  return tex;
+}
+
+// BoxGeometry material order: +X, -X, +Y, -Y, +Z, -Z
+// Standard die: opposite faces sum to 7
+const FACE_VALUES = [2, 5, 1, 6, 3, 4];
+const dieMats = FACE_VALUES.map(v => new THREE.MeshStandardMaterial({
+  map: makePipFace(v),
+  roughness: 0.45, metalness: 0,
+}));
+const die = new THREE.Mesh(new THREE.BoxGeometry(2, 2, 2), dieMats);
+die.castShadow = true;
+die.position.y = 1.5;
+scene.add(die);
+
+// Mapping value → quaternion that places that value face up (along +Y)
+function getFinalQuaternion(value) {
+  const q = new THREE.Quaternion();
+  switch (value) {
+    case 1: break; // +Y is already up → identity
+    case 6: q.setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI); break;
+    case 2: q.setFromAxisAngle(new THREE.Vector3(0, 0, 1), -Math.PI / 2); break;
+    case 5: q.setFromAxisAngle(new THREE.Vector3(0, 0, 1),  Math.PI / 2); break;
+    case 3: q.setFromAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI / 2); break;
+    case 4: q.setFromAxisAngle(new THREE.Vector3(1, 0, 0),  Math.PI / 2); break;
+  }
+  // Random spin around Y for variety
+  const ySpin = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.random() * Math.PI * 2);
+  q.premultiply(ySpin);
+  return q;
+}
+
+// =============================================================================
+// ROLL ANIMATION
+// =============================================================================
+const rollState = {
+  active: false,
+  t: 0,
+  tumbleAxis: new THREE.Vector3(),
+  tumbleSpeed: 0,
+  tumbleEnd: 1.0, // seconds of tumble before settling
+  settleEnd: 1.7, // seconds total
+  bounceY0: 1.5,
+  finalQ: new THREE.Quaternion(),
+  tumbleEndQ: null,
+  onComplete: null,
+};
+
+function startRoll(value, onComplete) {
+  rollState.active = true;
+  rollState.t = 0;
+  rollState.tumbleAxis.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize();
+  rollState.tumbleSpeed = 14 + Math.random() * 5;
+  rollState.finalQ.copy(getFinalQuaternion(value));
+  rollState.tumbleEndQ = null;
+  rollState.onComplete = onComplete;
+}
+
+function updateRoll(dt) {
+  if (!rollState.active) return;
+  rollState.t += dt;
+  // Bounce: arc up then down
+  const bt = Math.min(1, rollState.t / rollState.settleEnd);
+  die.position.y = rollState.bounceY0 + Math.sin(bt * Math.PI) * 1.6;
+  if (rollState.t < rollState.tumbleEnd) {
+    const dq = new THREE.Quaternion().setFromAxisAngle(rollState.tumbleAxis, dt * rollState.tumbleSpeed);
+    die.quaternion.multiplyQuaternions(dq, die.quaternion);
+  } else {
+    if (rollState.tumbleEndQ === null) rollState.tumbleEndQ = die.quaternion.clone();
+    const t = (rollState.t - rollState.tumbleEnd) / (rollState.settleEnd - rollState.tumbleEnd);
+    const eased = 1 - Math.pow(1 - Math.min(1, t), 3);
+    die.quaternion.slerpQuaternions(rollState.tumbleEndQ, rollState.finalQ, eased);
+    if (t >= 1) {
+      die.quaternion.copy(rollState.finalQ);
+      die.position.y = rollState.bounceY0;
+      rollState.active = false;
+      if (rollState.onComplete) rollState.onComplete();
+    }
+  }
+}
+
+// =============================================================================
+// GAME STATE
+// =============================================================================
+const game = {
+  phase: 'idle', // 'idle' | 'firstRolling' | 'choosing' | 'secondRolling' | 'done'
+  firstRoll: 0,
+  secondRoll: 0,
+  decision: null, // 'keep' | 'reroll'
+  finalValue: 0,
+};
+
+const stats = {
+  rounds: 0,
+  you: 0,
+  optimal: 0,
+  alwaysKeep: 0,
+  alwaysReroll: 0,
+  // Per-round cumulative for the chart
+  history: [], // { you, optimal, alwaysKeep, alwaysReroll }
+};
+
+function rollD6() { return 1 + Math.floor(Math.random() * 6); }
+
+function startNewRound() {
+  if (game.phase !== 'idle' && game.phase !== 'done') return;
+  game.phase = 'firstRolling';
+  game.firstRoll = rollD6();
+  game.secondRoll = 0;
+  game.decision = null;
+  game.finalValue = 0;
+  document.getElementById('firstRoll').textContent = '...';
+  document.getElementById('decision').textContent = '—';
+  document.getElementById('secondRoll').textContent = '—';
+  document.getElementById('finalVal').textContent = '—';
+  document.getElementById('verdict').innerHTML = '';
+  document.getElementById('rollBtn').disabled = true;
+  document.getElementById('choiceRow').style.display = 'none';
+  startRoll(game.firstRoll, () => {
+    document.getElementById('firstRoll').textContent = game.firstRoll;
+    game.phase = 'choosing';
+    document.getElementById('choiceRow').style.display = 'flex';
+  });
+}
+
+function chooseKeep() {
+  if (game.phase !== 'choosing') return;
+  game.decision = 'keep';
+  game.finalValue = game.firstRoll;
+  // Pre-determine the (unused) potential second roll for fair strategy comparison
+  game.secondRoll = rollD6();
+  finishRound();
+}
+
+function chooseReroll() {
+  if (game.phase !== 'choosing') return;
+  game.decision = 'reroll';
+  game.secondRoll = rollD6();
+  game.phase = 'secondRolling';
+  document.getElementById('decision').textContent = 'Reroll';
+  document.getElementById('choiceRow').style.display = 'none';
+  document.getElementById('secondRoll').textContent = '...';
+  startRoll(game.secondRoll, () => {
+    game.finalValue = game.secondRoll;
+    document.getElementById('secondRoll').textContent = game.secondRoll;
+    finishRound();
+  });
+}
+
+function finishRound() {
+  // Score all four strategies on this round (using same v1, v2 for fairness)
+  const v1 = game.firstRoll, v2 = game.secondRoll;
+  const youEarn = game.finalValue;
+  const optimalEarn = v1 >= 4 ? v1 : v2;
+  const keepEarn = v1;
+  const rerollEarn = v2;
+
+  stats.rounds++;
+  stats.you += youEarn;
+  stats.optimal += optimalEarn;
+  stats.alwaysKeep += keepEarn;
+  stats.alwaysReroll += rerollEarn;
+  stats.history.push({ you: stats.you, optimal: stats.optimal, alwaysKeep: stats.alwaysKeep, alwaysReroll: stats.alwaysReroll });
+
+  // Show decision + verdict
+  if (game.decision === 'keep') document.getElementById('decision').textContent = 'Keep';
+  document.getElementById('finalVal').textContent = `$${youEarn}`;
+  showVerdict(v1, game.decision);
+
+  game.phase = 'done';
+  document.getElementById('rollBtn').disabled = false;
+  document.getElementById('rollBtn').textContent = '🎲 Next Round';
+
+  drawCharts();
+  updateStatsUI();
+}
+
+function showVerdict(v1, decision) {
+  const correct = (v1 >= 4 && decision === 'keep') || (v1 < 4 && decision === 'reroll');
+  const tie = (v1 === 3 || v1 === 4); // value of 3 or 4 — well, technically only the threshold itself; 3/4 are clearly different. Skip tie marker.
+  const el = document.getElementById('verdict');
+  if (correct) {
+    el.className = 'verdict right';
+    el.textContent = decision === 'keep'
+      ? `✓ Keeping ${v1} was optimal (≥ 3.5 expected reroll).`
+      : `✓ Rerolling ${v1} was optimal (< 3.5 expected reroll).`;
+  } else {
+    el.className = 'verdict wrong';
+    el.textContent = decision === 'keep'
+      ? `✗ Optimal was reroll: ${v1} < 3.5 expected.`
+      : `✗ Optimal was keep: ${v1} ≥ 3.5 expected.`;
+  }
+}
+
+function autoRunMany(n) {
+  for (let i = 0; i < n; i++) {
+    const v1 = rollD6();
+    const v2 = rollD6();
+    // "You" use the optimal strategy when auto-simming
+    const youEarn = v1 >= 4 ? v1 : v2;
+    stats.rounds++;
+    stats.you += youEarn;
+    stats.optimal += youEarn;
+    stats.alwaysKeep += v1;
+    stats.alwaysReroll += v2;
+    stats.history.push({ you: stats.you, optimal: stats.optimal, alwaysKeep: stats.alwaysKeep, alwaysReroll: stats.alwaysReroll });
+  }
+  drawCharts();
+  updateStatsUI();
+}
+
+function resetStats() {
+  stats.rounds = 0;
+  stats.you = 0; stats.optimal = 0; stats.alwaysKeep = 0; stats.alwaysReroll = 0;
+  stats.history.length = 0;
+  drawCharts();
+  updateStatsUI();
+}
+
+function updateStatsUI() {
+  const m = (total) => stats.rounds === 0 ? '—' : `$${(total / stats.rounds).toFixed(3)}`;
+  document.getElementById('youMean').textContent = m(stats.you);
+  document.getElementById('optMean').textContent = m(stats.optimal);
+  document.getElementById('keepMean').textContent = m(stats.alwaysKeep);
+  document.getElementById('rerollMean').textContent = m(stats.alwaysReroll);
+  document.getElementById('rounds').textContent = stats.rounds;
+}
+
+// =============================================================================
+// CHARTS
+// =============================================================================
+function drawThresholdChart() {
+  const cv = document.getElementById('thresholdChart');
+  const ctx = cv.getContext('2d');
+  const W = cv.width, H = cv.height;
+  ctx.clearRect(0, 0, W, H);
+
+  // Compute E[strategy] for thresholds T = 1..7 (T=1 → always keep, T=7 → always reroll)
+  const points = [];
+  for (let T = 1; T <= 7; T++) {
+    let e = 0;
+    for (let v = 1; v <= 6; v++) {
+      e += (v >= T ? v : 3.5) / 6;
+    }
+    points.push({ T, e });
+  }
+  const minE = 3.4, maxE = 4.4;
+  const left = 36, right = W - 12, top = 16, bot = H - 24;
+  const xAt = (T) => left + ((T - 1) / 6) * (right - left);
+  const yAt = (e) => bot - ((e - minE) / (maxE - minE)) * (bot - top);
+
+  // Grid
+  ctx.strokeStyle = '#1d2330'; ctx.lineWidth = 1;
+  for (let T = 1; T <= 7; T++) {
+    ctx.beginPath(); ctx.moveTo(xAt(T), top); ctx.lineTo(xAt(T), bot); ctx.stroke();
+  }
+  ctx.strokeStyle = '#1d2330';
+  for (const e of [3.5, 4.0, 4.25]) {
+    ctx.beginPath(); ctx.moveTo(left, yAt(e)); ctx.lineTo(right, yAt(e)); ctx.stroke();
+  }
+
+  // Curve
+  ctx.strokeStyle = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#e8c060';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  points.forEach((p, i) => { const x = xAt(p.T), y = yAt(p.e); i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y); });
+  ctx.stroke();
+  // Points
+  for (const p of points) {
+    ctx.fillStyle = p.T === 4 ? '#ffd24a' : '#e8c060';
+    ctx.beginPath(); ctx.arc(xAt(p.T), yAt(p.e), p.T === 4 ? 5 : 3, 0, Math.PI * 2); ctx.fill();
+  }
+
+  // Labels
+  ctx.fillStyle = '#889';
+  ctx.font = '10px ui-monospace, Menlo';
+  ctx.textAlign = 'center';
+  for (let T = 1; T <= 7; T++) ctx.fillText(`T=${T}`, xAt(T), bot + 14);
+  ctx.textAlign = 'right';
+  for (const e of [3.5, 4.0, 4.25]) ctx.fillText(`$${e.toFixed(2)}`, left - 4, yAt(e) + 3);
+
+  // Highlight peak
+  ctx.fillStyle = '#ffd24a';
+  ctx.font = 'bold 11px ui-monospace, Menlo';
+  ctx.textAlign = 'center';
+  ctx.fillText('peak $4.25', xAt(4), yAt(4.25) - 8);
+}
+
+function drawCumChart() {
+  const cv = document.getElementById('cumChart');
+  const ctx = cv.getContext('2d');
+  const W = cv.width, H = cv.height;
+  ctx.clearRect(0, 0, W, H);
+
+  const left = 8, right = W - 8, top = 12, bot = H - 16;
+
+  if (stats.history.length === 0) {
+    ctx.fillStyle = '#889';
+    ctx.font = '11px ui-monospace, Menlo';
+    ctx.textAlign = 'center';
+    ctx.fillText('no rounds yet — roll the die or hit +100', W / 2, H / 2);
+    return;
+  }
+
+  const n = stats.history.length;
+  const ys = ['alwaysReroll', 'alwaysKeep', 'optimal', 'you'];
+  let maxY = 0;
+  for (const h of stats.history) for (const k of ys) if (h[k] > maxY) maxY = h[k];
+  if (maxY === 0) maxY = 1;
+
+  // Expected value reference line for "Optimal" strategy = 4.25 * round
+  ctx.strokeStyle = '#3a4458';
+  ctx.lineWidth = 1; ctx.setLineDash([3, 3]);
+  ctx.beginPath();
+  ctx.moveTo(left, bot);
+  const expEnd = 4.25 * n;
+  ctx.lineTo(left + (right - left), bot - (expEnd / maxY) * (bot - top));
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  const colors = {
+    alwaysReroll: getComputedStyle(document.documentElement).getPropertyValue('--reroll').trim() || '#d56a8a',
+    alwaysKeep: getComputedStyle(document.documentElement).getPropertyValue('--keep').trim() || '#b08fe0',
+    optimal: getComputedStyle(document.documentElement).getPropertyValue('--gold').trim() || '#ffd24a',
+    you: getComputedStyle(document.documentElement).getPropertyValue('--you').trim() || '#6ad0f0',
+  };
+
+  for (const k of ys) {
+    ctx.strokeStyle = colors[k];
+    ctx.lineWidth = k === 'you' ? 2.5 : 1.5;
+    ctx.beginPath();
+    for (let i = 0; i < n; i++) {
+      const x = left + (i / Math.max(1, n - 1)) * (right - left);
+      const y = bot - (stats.history[i][k] / maxY) * (bot - top);
+      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+  }
+
+  ctx.fillStyle = '#889';
+  ctx.font = '10px ui-monospace, Menlo';
+  ctx.textAlign = 'left';
+  ctx.fillText(`$0`, left, bot + 12);
+  ctx.textAlign = 'right';
+  ctx.fillText(`$${maxY.toFixed(0)}`, right, top + 9);
+  ctx.textAlign = 'center';
+  ctx.fillText(`${n} rounds`, (left + right) / 2, bot + 12);
+}
+
+function drawCharts() {
+  drawThresholdChart();
+  drawCumChart();
+}
+
+// =============================================================================
+// EVENTS
+// =============================================================================
+document.getElementById('rollBtn').addEventListener('click', startNewRound);
+document.getElementById('keepBtn').addEventListener('click', chooseKeep);
+document.getElementById('rerollBtn').addEventListener('click', chooseReroll);
+document.getElementById('run100').addEventListener('click', () => autoRunMany(100));
+document.getElementById('run1000').addEventListener('click', () => autoRunMany(1000));
+document.getElementById('reset').addEventListener('click', resetStats);
+
+// =============================================================================
+// LOOP
+// =============================================================================
+let last = performance.now();
+function animate(now) {
+  const dt = Math.min(0.1, (now - last) / 1000); last = now;
+  updateRoll(dt);
+  renderer.render(scene, camera);
+  requestAnimationFrame(animate);
+}
+
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  // Charts redraw on next state change; force one
+  drawCharts();
+});
+
+drawCharts();
+updateStatsUI();
+requestAnimationFrame(animate);
+</script>
+</body>
+</html>
