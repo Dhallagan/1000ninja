@@ -1,0 +1,554 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<title>30 Strings · Expected Loops</title>
+<style>
+  :root {
+    --bg: #0d1218; --panel: rgba(15,18,24,0.88); --border: #2a3040;
+    --fg: #e6e6e6; --muted: #889; --accent: #f0a040; --good: #7df9a8; --gold: #ffd24a;
+  }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg); font-family: ui-monospace, Menlo, monospace; overflow: hidden; }
+  #stage { position: fixed; inset: 0; }
+  .panel { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 12px 14px; }
+  #left  { position: absolute; top: 12px; left: 12px; z-index: 10; width: 270px; }
+  #right { position: absolute; top: 12px; right: 12px; z-index: 10; width: 280px; }
+  h1 { font-size: 13px; margin: 0 0 8px; letter-spacing: 1.5px; color: var(--accent); }
+  h2 { font-size: 11px; margin: 14px 0 6px; letter-spacing: 1px; color: var(--muted); text-transform: uppercase; }
+  .row { display: flex; justify-content: space-between; gap: 12px; font-size: 12px; margin: 3px 0; }
+  .row span:last-child { color: var(--good); }
+  .row.gold span:last-child { color: var(--gold); font-weight: bold; }
+  .row.exp span:last-child { color: var(--accent); font-weight: bold; }
+  .ctrl { display: grid; grid-template-columns: 50px 1fr 30px; gap: 8px; align-items: center; font-size: 12px; margin: 6px 0; }
+  .ctrl input[type=range] { width: 100%; }
+  .ctrl span:last-child { text-align: right; color: var(--good); }
+  .btnrow { display: flex; gap: 6px; margin-top: 8px; }
+  button { flex: 1; padding: 6px 0; font-family: inherit; font-size: 12px;
+    background: #1d2330; color: var(--fg); border: 1px solid var(--border); border-radius: 4px; cursor: pointer; }
+  button:hover { background: #28304a; border-color: var(--accent); }
+  button.primary { background: var(--accent); color: #1a0d00; border-color: var(--accent); font-weight: bold; }
+  button.primary:hover { background: #ffb858; }
+  .math { font-size: 12px; line-height: 1.55; }
+  .math .step { color: var(--muted); }
+  .math .eq { color: var(--fg); font-family: ui-monospace, Menlo, monospace; }
+  .math .res { color: var(--gold); font-weight: bold; }
+  .histo { display: flex; align-items: flex-end; gap: 2px; height: 80px; margin-top: 6px; padding: 4px; background: rgba(0,0,0,0.25); border-radius: 4px; }
+  .bar { flex: 1; background: var(--accent); min-height: 1px; border-radius: 2px 2px 0 0; position: relative; }
+  .bar.expected { background: var(--gold); }
+  .bar-labels { display: flex; gap: 2px; margin-top: 2px; font-size: 9px; color: var(--muted); }
+  .bar-label { flex: 1; text-align: center; }
+</style>
+</head>
+<body>
+<div id="stage"></div>
+
+<div id="left" class="panel">
+  <h1>30 STRINGS · EXPECTED LOOPS</h1>
+  <p style="font-size:11px;color:var(--muted);margin:4px 0 0;line-height:1.5;">
+    30 strings have 60 free ends. Tie ends together at random until none remain. How many loops?
+  </p>
+
+  <h2>Current run</h2>
+  <div class="row"><span>Free ends:</span><span id="freeEnds">60</span></div>
+  <div class="row"><span>Ties made:</span><span id="ties">0 / 30</span></div>
+  <div class="row"><span>Open ropes:</span><span id="ropes">30</span></div>
+  <div class="row gold"><span>Closed loops:</span><span id="loops">0</span></div>
+
+  <h2>Controls</h2>
+  <div class="ctrl"><label>Speed</label><input id="speed" type="range" min="1" max="60" value="6" /><span id="speedVal">6</span></div>
+  <div class="btnrow">
+    <button id="restart">⟲ Restart</button>
+    <button id="stepOne">Step ▶</button>
+    <button id="playBtn" class="primary">▶ Play</button>
+    <button id="finish">End ⏭</button>
+  </div>
+  <div class="btnrow">
+    <button id="run100">+100 runs</button>
+    <button id="run1000">+1000 runs</button>
+    <button id="resetStats">⟲ Stats</button>
+  </div>
+</div>
+
+<div id="right" class="panel">
+  <h1>MATH</h1>
+  <div class="math">
+    <div class="step">Pick a free end, pair with another. The chance the pair belongs to the same string (closing a loop) at step k is</div>
+    <div class="eq" style="text-align:center;margin:6px 0">P = 1 / (2k − 1)</div>
+    <div class="step">Sum over k = 1 .. 30:</div>
+    <div class="eq" style="text-align:center;margin:6px 0">E[loops] = 1 + 1/3 + 1/5 + ... + 1/59</div>
+    <div class="eq" style="text-align:center">≈ <span class="res" id="expectedVal">2.5639</span></div>
+  </div>
+
+  <h2>All runs</h2>
+  <div class="row"><span>Runs completed:</span><span id="runs">0</span></div>
+  <div class="row"><span>Last run:</span><span id="lastRun">—</span></div>
+  <div class="row exp"><span>Empirical mean:</span><span id="meanLoops">—</span></div>
+  <div class="row exp"><span>Expected:</span><span id="expectedRow">2.5639</span></div>
+
+  <h2>Distribution</h2>
+  <div id="histo" class="histo"></div>
+  <div id="histoLabels" class="bar-labels"></div>
+</div>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+// =============================================================================
+// CONFIG
+// =============================================================================
+const N_STRINGS = 30;
+const COLS = 6, ROWS = 5;
+const SPACING_X = 9, SPACING_Z = 7.5;
+
+// =============================================================================
+// SCENE
+// =============================================================================
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x0d1218);
+scene.fog = new THREE.Fog(0x0d1218, 60, 140);
+
+const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 400);
+camera.position.set(0, 38, 24);
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(window.devicePixelRatio);
+renderer.setSize(window.innerWidth, window.innerHeight);
+document.getElementById('stage').appendChild(renderer.domElement);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.set(0, 0, 0);
+// Camera is fixed for this game — disable all user interaction
+controls.enableRotate = false;
+controls.enablePan = false;
+controls.enableZoom = false;
+controls.enabled = false;
+
+scene.add(new THREE.AmbientLight(0xffffff, 0.55));
+const sun = new THREE.DirectionalLight(0xfff4d8, 1.0);
+sun.position.set(20, 40, 15);
+scene.add(sun);
+const fill = new THREE.DirectionalLight(0x90b0d0, 0.4);
+fill.position.set(-15, 25, -10);
+scene.add(fill);
+
+// Felt tabletop
+const tableW = COLS * SPACING_X + 6;
+const tableD = ROWS * SPACING_Z + 6;
+const table = new THREE.Mesh(
+  new THREE.PlaneGeometry(tableW, tableD),
+  new THREE.MeshStandardMaterial({ color: 0x1a3a2a, roughness: 0.95 })
+);
+table.rotation.x = -Math.PI / 2;
+scene.add(table);
+// Subtle table border
+const border = new THREE.Mesh(
+  new THREE.RingGeometry(0, 1, 4),
+  new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0 })
+);
+scene.remove(border);
+const edge = new THREE.LineSegments(
+  new THREE.EdgesGeometry(new THREE.PlaneGeometry(tableW, tableD)),
+  new THREE.LineBasicMaterial({ color: 0x4a6a52 })
+);
+edge.rotation.x = -Math.PI / 2;
+edge.position.y = 0.01;
+scene.add(edge);
+
+// =============================================================================
+// STRING GENERATION
+// =============================================================================
+const TUBE_RADIUS = 0.13;
+const TUBE_SEGMENTS = 32;
+const SPHERE_RADIUS = 0.22;
+
+function generateStringPoints(centerX, centerZ) {
+  // A wavy curve ~5-7 units long, kept within a cell.
+  const len = 5 + Math.random() * 2;
+  const segs = 14;
+  const pts = [];
+  // Start at a random position within cell
+  let x = centerX + (Math.random() - 0.5) * 1.6;
+  let z = centerZ + (Math.random() - 0.5) * 1.4;
+  let dir = Math.random() * Math.PI * 2;
+  pts.push(new THREE.Vector3(x, 0.18, z));
+  const step = len / segs;
+  for (let i = 0; i < segs; i++) {
+    dir += (Math.random() - 0.5) * 0.55;
+    x += Math.cos(dir) * step;
+    z += Math.sin(dir) * step;
+    // Soft clamp to keep within cell
+    const dx = x - centerX, dz = z - centerZ;
+    if (Math.abs(dx) > SPACING_X * 0.45) { dir += (dx > 0 ? -0.6 : 0.6); }
+    if (Math.abs(dz) > SPACING_Z * 0.42) { dir += (dz > 0 ? Math.sign(dir) * -0.6 : Math.sign(dir) * 0.6); }
+    pts.push(new THREE.Vector3(x, 0.18, z));
+  }
+  return pts;
+}
+
+function buildStringTube(points, color) {
+  const curve = new THREE.CatmullRomCurve3(points, false, 'catmullrom', 0.5);
+  const geom = new THREE.TubeGeometry(curve, TUBE_SEGMENTS, TUBE_RADIUS, 8, false);
+  const mat = new THREE.MeshStandardMaterial({ color, roughness: 0.78 });
+  const mesh = new THREE.Mesh(geom, mat);
+  return mesh;
+}
+
+function buildEndCap(point, color) {
+  const m = new THREE.Mesh(
+    new THREE.SphereGeometry(SPHERE_RADIUS, 14, 10),
+    new THREE.MeshStandardMaterial({ color, roughness: 0.6 })
+  );
+  m.position.copy(point);
+  return m;
+}
+
+function buildKnotMesh(p1, p2, color) {
+  // Bezier arc from p1 to p2 with a slight upward bow
+  const mid = p1.clone().lerp(p2, 0.5);
+  mid.y += 0.6 + p1.distanceTo(p2) * 0.06;
+  const curve = new THREE.QuadraticBezierCurve3(p1.clone(), mid, p2.clone());
+  const geom = new THREE.TubeGeometry(curve, 18, TUBE_RADIUS * 1.05, 8, false);
+  const mat = new THREE.MeshStandardMaterial({ color, roughness: 0.7, emissive: 0x000000, emissiveIntensity: 0 });
+  return new THREE.Mesh(geom, mat);
+}
+
+// =============================================================================
+// STATE
+// =============================================================================
+const PALETTE = [];
+for (let i = 0; i < N_STRINGS; i++) {
+  PALETTE.push(new THREE.Color().setHSL(i / N_STRINGS, 0.7, 0.55));
+}
+
+const strings = [];   // { id, points, mesh, capLeft, capRight, baseColor }
+const ropes = [];     // active ropes: { id, segments, knots, closed, color }
+let nextRopeId = 0;
+let closedCount = 0;
+let tiesMade = 0;
+
+const stats = {
+  runs: 0,
+  total: 0,
+  histogram: new Map(), // count -> times observed
+  lastRun: null,
+};
+
+function clearScene() {
+  for (const s of strings) {
+    scene.remove(s.mesh); s.mesh.geometry.dispose(); s.mesh.material.dispose();
+    scene.remove(s.capLeft); s.capLeft.geometry.dispose(); s.capLeft.material.dispose();
+    scene.remove(s.capRight); s.capRight.geometry.dispose(); s.capRight.material.dispose();
+  }
+  for (const r of ropes) {
+    for (const k of r.knots) { scene.remove(k); k.geometry.dispose(); k.material.dispose(); }
+  }
+  strings.length = 0;
+  ropes.length = 0;
+}
+
+function init() {
+  clearScene();
+  closedCount = 0;
+  tiesMade = 0;
+  nextRopeId = 0;
+
+  for (let r = 0; r < ROWS; r++) {
+    for (let c = 0; c < COLS; c++) {
+      const id = r * COLS + c;
+      const baseX = (c - (COLS - 1) / 2) * SPACING_X;
+      const baseZ = (r - (ROWS - 1) / 2) * SPACING_Z;
+      const points = generateStringPoints(baseX, baseZ);
+      const baseColor = PALETTE[id].clone();
+      const mesh = buildStringTube(points, baseColor);
+      const capLeft = buildEndCap(points[0], baseColor);
+      const capRight = buildEndCap(points[points.length - 1], baseColor);
+      scene.add(mesh); scene.add(capLeft); scene.add(capRight);
+      strings.push({ id, points, mesh, capLeft, capRight, baseColor });
+
+      const rope = {
+        id: nextRopeId++,
+        segments: [{ stringId: id, reversed: false }],
+        knots: [],
+        closed: false,
+        color: baseColor.clone(),
+      };
+      ropes.push(rope);
+    }
+  }
+  updateUI();
+}
+
+function getEndPos(stringId, end) {
+  const pts = strings[stringId].points;
+  return end === 0 ? pts[0] : pts[pts.length - 1];
+}
+
+function getFreeEnds() {
+  const ends = [];
+  for (const r of ropes) {
+    if (r.closed) continue;
+    const first = r.segments[0];
+    const last = r.segments[r.segments.length - 1];
+    ends.push({ rope: r, side: 'start', stringId: first.stringId, end: first.reversed ? 1 : 0 });
+    ends.push({ rope: r, side: 'end',   stringId: last.stringId,  end: last.reversed ? 0 : 1 });
+  }
+  return ends;
+}
+
+function applyColor(rope, emissive = 0) {
+  for (const seg of rope.segments) {
+    strings[seg.stringId].mesh.material.color.copy(rope.color);
+    strings[seg.stringId].capLeft.material.color.copy(rope.color);
+    strings[seg.stringId].capRight.material.color.copy(rope.color);
+    if (rope.closed) {
+      strings[seg.stringId].mesh.material.emissive = new THREE.Color(rope.color).multiplyScalar(0.3);
+      strings[seg.stringId].mesh.material.emissiveIntensity = 0.5;
+    }
+  }
+  for (const k of rope.knots) {
+    k.material.color.copy(rope.color);
+    if (rope.closed) {
+      k.material.emissive = new THREE.Color(rope.color).multiplyScalar(0.3);
+      k.material.emissiveIntensity = 0.5;
+    }
+  }
+}
+
+const PULSING = []; // meshes briefly scaled up to celebrate a closure
+
+function pulseRope(rope) {
+  for (const seg of rope.segments) {
+    PULSING.push({ mesh: strings[seg.stringId].mesh, t: 0, base: 1 });
+  }
+  for (const k of rope.knots) PULSING.push({ mesh: k, t: 0, base: 1 });
+}
+
+function tieOne() {
+  const ends = getFreeEnds();
+  if (ends.length < 2) return false;
+
+  const i1 = Math.floor(Math.random() * ends.length);
+  const a = ends.splice(i1, 1)[0];
+  const i2 = Math.floor(Math.random() * ends.length);
+  const b = ends.splice(i2, 1)[0];
+
+  const posA = getEndPos(a.stringId, a.end);
+  const posB = getEndPos(b.stringId, b.end);
+
+  // hide the involved end caps (they're inside a knot now)
+  const capA = a.end === 0 ? strings[a.stringId].capLeft : strings[a.stringId].capRight;
+  const capB = b.end === 0 ? strings[b.stringId].capLeft : strings[b.stringId].capRight;
+  capA.visible = false;
+  capB.visible = false;
+
+  const knot = buildKnotMesh(posA, posB, a.rope.color);
+  scene.add(knot);
+
+  if (a.rope === b.rope) {
+    a.rope.closed = true;
+    a.rope.knots.push(knot);
+    a.rope.color = new THREE.Color().setHSL(Math.random(), 0.85, 0.6);
+    applyColor(a.rope);
+    pulseRope(a.rope);
+    closedCount++;
+  } else {
+    const ropeA = a.rope, ropeB = b.rope;
+    let merged;
+    const flip = arr => arr.slice().reverse().map(s => ({ stringId: s.stringId, reversed: !s.reversed }));
+    if (a.side === 'end' && b.side === 'start')      merged = [...ropeA.segments, ...ropeB.segments];
+    else if (a.side === 'end' && b.side === 'end')   merged = [...ropeA.segments, ...flip(ropeB.segments)];
+    else if (a.side === 'start' && b.side === 'start') merged = [...flip(ropeA.segments), ...ropeB.segments];
+    else                                              merged = [...ropeB.segments, ...ropeA.segments];
+
+    ropeA.segments = merged;
+    ropeA.knots.push(...ropeB.knots, knot);
+    // Keep the more saturated of the two colors so merged ropes feel cohesive
+    const hslA = { h: 0, s: 0, l: 0 }, hslB = { h: 0, s: 0, l: 0 };
+    ropeA.color.getHSL(hslA); ropeB.color.getHSL(hslB);
+    if (hslB.s * (ropeB.segments.length || 1) > hslA.s * (ropeA.segments.length || 1)) {
+      ropeA.color.copy(ropeB.color);
+    }
+    applyColor(ropeA);
+
+    const idx = ropes.indexOf(ropeB);
+    ropes.splice(idx, 1);
+  }
+
+  tiesMade++;
+  updateUI();
+
+  // If this was the last tie, record run stats
+  if (getFreeEnds().length === 0) {
+    recordRun(closedCount);
+  }
+
+  return true;
+}
+
+function tieAll() {
+  while (tieOne()) {}
+}
+
+// Run a full simulation headlessly (no scene mutations) for stats only
+function runHeadless() {
+  // Each "rope" is just a list of opaque ids; tied ends collapse them.
+  // Use union-find: each string has 2 ends. Track which ends are connected.
+  // Free ends list: 60 ids initially.
+  // Count loops: 1 each time we tie two ends from the same rope.
+  const ropes = []; // each rope: { ends: [endIdx, endIdx] }
+  for (let i = 0; i < N_STRINGS; i++) ropes.push({ ends: [2 * i, 2 * i + 1] });
+  const endToRope = new Map();
+  for (const r of ropes) { endToRope.set(r.ends[0], r); endToRope.set(r.ends[1], r); }
+  const free = [];
+  for (let i = 0; i < 2 * N_STRINGS; i++) free.push(i);
+  let loops = 0;
+  while (free.length >= 2) {
+    const i1 = Math.floor(Math.random() * free.length);
+    const e1 = free.splice(i1, 1)[0];
+    const i2 = Math.floor(Math.random() * free.length);
+    const e2 = free.splice(i2, 1)[0];
+    const rA = endToRope.get(e1), rB = endToRope.get(e2);
+    if (rA === rB) { loops++; }
+    else {
+      const newEnds = [...rA.ends.filter(x => x !== e1), ...rB.ends.filter(x => x !== e2)];
+      const merged = { ends: newEnds };
+      for (const e of newEnds) endToRope.set(e, merged);
+    }
+  }
+  return loops;
+}
+
+function recordRun(loops) {
+  stats.runs++;
+  stats.total += loops;
+  stats.histogram.set(loops, (stats.histogram.get(loops) || 0) + 1);
+  stats.lastRun = loops;
+  updateStatsUI();
+}
+
+function updateStatsUI() {
+  document.getElementById('runs').textContent = stats.runs;
+  document.getElementById('lastRun').textContent = stats.lastRun === null ? '—' : `${stats.lastRun}`;
+  document.getElementById('meanLoops').textContent = stats.runs === 0 ? '—' : (stats.total / stats.runs).toFixed(4);
+  renderHistogram();
+}
+
+function renderHistogram() {
+  const histoEl = document.getElementById('histo');
+  const labelsEl = document.getElementById('histoLabels');
+  histoEl.innerHTML = '';
+  labelsEl.innerHTML = '';
+  if (stats.runs === 0) { histoEl.innerHTML = '<div style="margin:auto;font-size:11px;color:var(--muted)">no runs yet</div>'; return; }
+  const max = Math.max(...stats.histogram.values());
+  const minBin = Math.min(...stats.histogram.keys(), 1);
+  const maxBin = Math.max(...stats.histogram.keys(), 7);
+  for (let k = minBin; k <= maxBin; k++) {
+    const v = stats.histogram.get(k) || 0;
+    const bar = document.createElement('div');
+    bar.className = 'bar';
+    bar.style.height = `${Math.max(2, (v / max) * 76)}px`;
+    bar.title = `${k} loops: ${v} runs (${((v / stats.runs) * 100).toFixed(1)}%)`;
+    histoEl.appendChild(bar);
+    const lbl = document.createElement('div');
+    lbl.className = 'bar-label';
+    lbl.textContent = k;
+    labelsEl.appendChild(lbl);
+  }
+}
+
+// =============================================================================
+// UI
+// =============================================================================
+function updateUI() {
+  const free = ropes.reduce((s, r) => s + (r.closed ? 0 : 2), 0);
+  const open = ropes.filter(r => !r.closed).length;
+  document.getElementById('freeEnds').textContent = free;
+  document.getElementById('ties').textContent = `${tiesMade} / ${N_STRINGS}`;
+  document.getElementById('ropes').textContent = open;
+  document.getElementById('loops').textContent = closedCount;
+}
+
+let isPlaying = false;
+let speed = 6;
+let acc = 0;
+
+document.getElementById('speed').addEventListener('input', e => {
+  speed = +e.target.value;
+  document.getElementById('speedVal').textContent = speed;
+});
+document.getElementById('restart').addEventListener('click', () => { isPlaying = false; init(); updateUI(); });
+document.getElementById('stepOne').addEventListener('click', () => { isPlaying = false; tieOne(); });
+document.getElementById('finish').addEventListener('click', () => { isPlaying = false; tieAll(); });
+document.getElementById('playBtn').addEventListener('click', () => {
+  if (getFreeEnds().length === 0) init();
+  isPlaying = !isPlaying;
+  document.getElementById('playBtn').textContent = isPlaying ? '❚❚ Pause' : '▶ Play';
+});
+document.getElementById('run100').addEventListener('click', () => {
+  for (let i = 0; i < 100; i++) recordRun(runHeadless());
+});
+document.getElementById('run1000').addEventListener('click', () => {
+  for (let i = 0; i < 1000; i++) recordRun(runHeadless());
+});
+document.getElementById('resetStats').addEventListener('click', () => {
+  stats.runs = 0; stats.total = 0; stats.histogram.clear(); stats.lastRun = null;
+  updateStatsUI();
+});
+
+// Compute and display exact expected value
+const exact = Array.from({ length: N_STRINGS }, (_, k) => 1 / (2 * (k + 1) - 1)).reduce((a, b) => a + b, 0);
+document.getElementById('expectedVal').textContent = exact.toFixed(4);
+document.getElementById('expectedRow').textContent = exact.toFixed(4);
+
+// =============================================================================
+// LOOP
+// =============================================================================
+let last = performance.now();
+function animate(now) {
+  const dt = Math.min(0.1, (now - last) / 1000);
+  last = now;
+
+  if (isPlaying) {
+    acc += dt * speed;
+    let safety = 200;
+    while (acc >= 1 && safety-- > 0) {
+      if (!tieOne()) { isPlaying = false; document.getElementById('playBtn').textContent = '▶ Play'; break; }
+      acc -= 1;
+    }
+  } else acc = 0;
+
+  // Pulse animation for newly-closed loops
+  for (let i = PULSING.length - 1; i >= 0; i--) {
+    const p = PULSING[i];
+    p.t += dt * 4;
+    if (p.t >= 1) { p.mesh.scale.setScalar(p.base); PULSING.splice(i, 1); continue; }
+    const s = p.base * (1 + Math.sin(p.t * Math.PI) * 0.35);
+    p.mesh.scale.setScalar(s);
+  }
+
+  controls.update();
+  renderer.render(scene, camera);
+  requestAnimationFrame(animate);
+}
+
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+
+init();
+updateStatsUI();
+requestAnimationFrame(animate);
+</script>
+</body>
+</html>
