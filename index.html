@@ -103,11 +103,11 @@ const RING_R = 95;
 // SCENE
 // =============================================================================
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x0a0d18);
-scene.fog = new THREE.Fog(0x0a0d18, 200, 720);
+scene.background = new THREE.Color(0xa6c8e6);
+scene.fog = new THREE.Fog(0xc4d8e8, 240, 800);
 
 const camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.1, 1000);
-camera.position.set(0, 80, 160);
+camera.position.set(60, 280, 480); // intro fly starts high and far back
 
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setPixelRatio(window.devicePixelRatio);
@@ -116,15 +116,25 @@ document.getElementById('stage').appendChild(renderer.domElement);
 
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
-controls.target.set(0, 2, 0);
+controls.target.set(0, 30, 0); // intro target — courtyard center, slightly elevated
+controls.enabled = false; // re-enabled after intro fly completes
 
-scene.add(new THREE.AmbientLight(0x8090b0, 0.55));
-const moon = new THREE.DirectionalLight(0xc8d6ff, 0.85);
-moon.position.set(40, 100, 30);
-scene.add(moon);
-const rim = new THREE.DirectionalLight(0xff5577, 0.25);
-rim.position.set(-40, 20, -30);
-scene.add(rim);
+// Intro fly state
+const INTRO_DURATION = 4000; // ms
+const INTRO_FROM_POS = new THREE.Vector3(60, 280, 480);
+const INTRO_FROM_TGT = new THREE.Vector3(0, 30, 0);
+const INTRO_TO_POS = new THREE.Vector3(0, 80, 160);
+const INTRO_TO_TGT = new THREE.Vector3(0, 2, 0);
+let introActive = true;
+let introStart = -1;
+
+scene.add(new THREE.AmbientLight(0xfff5e0, 0.7));
+const sun = new THREE.DirectionalLight(0xfff4d0, 1.4);
+sun.position.set(80, 130, 60);
+scene.add(sun);
+const skyFill = new THREE.DirectionalLight(0xa8c0e0, 0.4);
+skyFill.position.set(-40, 60, -30);
+scene.add(skyFill);
 
 // =============================================================================
 // FEUDAL JAPAN COURTYARD ENVIRONMENT
@@ -208,7 +218,7 @@ function buildTorii() {
 function buildLantern() {
   const g = new THREE.Group();
   const stone = new THREE.MeshStandardMaterial({ color: 0x3a3530, roughness: 0.95 });
-  const lit   = new THREE.MeshStandardMaterial({ color: 0xffaa55, emissive: 0xff7722, emissiveIntensity: 1.4 });
+  const lit   = new THREE.MeshStandardMaterial({ color: 0xc0a878, roughness: 0.9 });
   const base = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.9, 2.8), stone);
   base.position.y = 0.45; g.add(base);
   const post = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.5, 4, 8), stone);
@@ -221,7 +231,8 @@ function buildLantern() {
   hat.rotation.y = Math.PI / 4; hat.position.y = 7.6; g.add(hat);
   const finial = new THREE.Mesh(new THREE.SphereGeometry(0.25, 8, 6), stone);
   finial.position.y = 8.5; g.add(finial);
-  const light = new THREE.PointLight(0xff8833, 1.6, 32, 2);
+  // Lanterns are unlit during the day
+  const light = new THREE.PointLight(0xff8833, 0, 32, 2);
   light.position.y = 6.2; g.add(light);
   return g;
 }
@@ -325,8 +336,8 @@ function buildHaiden() {
     step.position.set(0, 1.8 - i * 0.5, wallD / 2 + 1 + i * 1.6); g.add(step);
   }
 
-  // Subtle interior glow
-  const glow = new THREE.PointLight(0xffaa55, 0.6, 30, 2);
+  // No interior glow during the day
+  const glow = new THREE.PointLight(0xffaa55, 0, 30, 2);
   glow.position.set(0, baseY + wallH / 2, 0);
   g.add(glow);
 
@@ -336,7 +347,7 @@ function buildHaiden() {
 function buildCedarTree() {
   const g = new THREE.Group();
   const trunkMat = new THREE.MeshStandardMaterial({ color: 0x281410, roughness: 0.9 });
-  const leafMat  = new THREE.MeshStandardMaterial({ color: 0x18301a, roughness: 0.95 });
+  const leafMat  = new THREE.MeshStandardMaterial({ color: 0x2d4a30, roughness: 0.95 });
   const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.95, 22, 8), trunkMat);
   trunk.position.y = 11; g.add(trunk);
   for (let i = 0; i < 4; i++) {
@@ -418,7 +429,7 @@ function buildRomon() {
       c.rotation.x = tilt; g.add(c);
     }
   }
-  const passLight = new THREE.PointLight(0xffaa55, 0.6, 24, 2);
+  const passLight = new THREE.PointLight(0xffaa55, 0, 24, 2);
   passLight.position.set(0, baseY + wallH / 2, 0);
   g.add(passLight);
   return g;
@@ -481,7 +492,7 @@ function buildCornerPavilion() {
 
 function buildMountains() {
   const g = new THREE.Group();
-  const m = new THREE.MeshStandardMaterial({ color: 0x121624, roughness: 1 });
+  const m = new THREE.MeshStandardMaterial({ color: 0x6a7892, roughness: 1 });
   for (let i = 0; i < 22; i++) {
     const a = (i / 22) * Math.PI * 2 + (Math.random() - 0.5) * 0.18;
     const r = 320 + Math.random() * 140;
@@ -632,23 +643,25 @@ for (const [cx, cz] of cedarSpots) {
 }
 
 scene.add(buildMountains());
-scene.add(buildStars());
+const stars = buildStars();
+stars.visible = false; // hidden during daylight
+scene.add(stars);
 
-// Moon
-const moonDisc = new THREE.Mesh(
-  new THREE.CircleGeometry(20, 48),
-  new THREE.MeshBasicMaterial({ color: 0xfff4d8, transparent: true, opacity: 0.96, fog: false })
+// Sun (replacing the moon disc — bright warm-white circle high in the sky)
+const sunDisc = new THREE.Mesh(
+  new THREE.CircleGeometry(22, 48),
+  new THREE.MeshBasicMaterial({ color: 0xfff8e0, transparent: true, opacity: 0.98, fog: false })
 );
-moonDisc.position.set(180, 240, -380);
-moonDisc.lookAt(0, 50, 0);
-scene.add(moonDisc);
-const moonHalo = new THREE.Mesh(
-  new THREE.CircleGeometry(38, 48),
-  new THREE.MeshBasicMaterial({ color: 0xfff4d8, transparent: true, opacity: 0.18, blending: THREE.AdditiveBlending, fog: false })
+sunDisc.position.set(180, 260, -380);
+sunDisc.lookAt(0, 50, 0);
+scene.add(sunDisc);
+const sunHalo = new THREE.Mesh(
+  new THREE.CircleGeometry(50, 48),
+  new THREE.MeshBasicMaterial({ color: 0xfff4d0, transparent: true, opacity: 0.22, blending: THREE.AdditiveBlending, fog: false })
 );
-moonHalo.position.copy(moonDisc.position);
-moonHalo.lookAt(0, 50, 0);
-scene.add(moonHalo);
+sunHalo.position.copy(sunDisc.position);
+sunHalo.lookAt(0, 50, 0);
+scene.add(sunHalo);
 
 // Falling sakura petals
 const petalsState = (() => {
@@ -1219,6 +1232,18 @@ function animate(now) {
       if (camera.position.distanceTo(camFocus.pos) < 0.3) camFocus = null;
     }
   } else { victoryT = 0; }
+
+  // Intro fly-in: cinematic descent from high-and-far to the default overview
+  if (introActive) {
+    if (introStart < 0) introStart = now;
+    const t = Math.min(1, (now - introStart) / INTRO_DURATION);
+    const e = 1 - Math.pow(1 - t, 3); // ease-out cubic
+    camera.position.lerpVectors(INTRO_FROM_POS, INTRO_TO_POS, e);
+    controls.target.lerpVectors(INTRO_FROM_TGT, INTRO_TO_TGT, e);
+    camPos.copy(camera.position);
+    camTgt.copy(controls.target);
+    if (t >= 1) { introActive = false; controls.enabled = true; }
+  }
 
   controls.update();
   // Keep the zoom slider in sync with current camera distance (handles wheel-zoom and the auto hero fly)
