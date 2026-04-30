@@ -1,0 +1,699 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<title>Three Switches · Three Bulbs</title>
+<style>
+  :root {
+    --bg: #0a0c14; --panel: rgba(15,18,24,0.88); --border: #2a3040;
+    --fg: #e6e6e6; --muted: #889; --accent: #ffb340; --good: #7df9a8; --gold: #ffd24a;
+    --hot: #ff7733; --warm: #f0c050; --cold: #6ab8ff;
+  }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg); font-family: ui-monospace, Menlo, monospace; overflow: hidden; }
+  #stage { position: fixed; inset: 0; }
+  .panel { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 12px 14px; }
+  #left  { position: absolute; top: 12px; left: 12px; z-index: 10; width: 280px; }
+  #right { position: absolute; top: 12px; right: 12px; z-index: 10; width: 300px; }
+  #bottom { position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%); z-index: 10; min-width: 320px; max-width: 720px; }
+  h1 { font-size: 13px; margin: 0 0 8px; letter-spacing: 1.5px; color: var(--accent); }
+  h2 { font-size: 11px; margin: 14px 0 6px; letter-spacing: 1px; color: var(--muted); text-transform: uppercase; }
+  .row { display: flex; justify-content: space-between; gap: 12px; font-size: 12px; margin: 3px 0; }
+  .row span:last-child { color: var(--good); }
+  .row.gold span:last-child { color: var(--gold); font-weight: bold; }
+  .btnrow { display: flex; gap: 8px; flex-wrap: wrap; }
+  button { flex: 1; padding: 8px 10px; font-family: inherit; font-size: 12px;
+    background: #1d2330; color: var(--fg); border: 1px solid var(--border); border-radius: 4px; cursor: pointer; min-width: 80px; }
+  button:hover:not(:disabled) { background: #28304a; border-color: var(--accent); }
+  button:disabled { opacity: 0.4; cursor: not-allowed; }
+  button.primary { background: var(--accent); color: #1a0d00; border-color: var(--accent); font-weight: bold; }
+  button.primary:hover:not(:disabled) { background: #ffd47a; }
+  .narrate {
+    font-size: 13px; line-height: 1.5; padding: 10px 14px; min-height: 18px;
+    background: rgba(255,179,64,0.08); border: 1px solid rgba(255,179,64,0.3); border-radius: 4px;
+    color: #fff;
+  }
+  .switch-state { display: grid; grid-template-columns: 60px 1fr 60px; gap: 6px; align-items: center; font-size: 12px; margin: 4px 0; }
+  .switch-state .label { color: var(--accent); font-weight: bold; }
+  .switch-state .state { color: var(--good); text-align: right; }
+  .assign-row { display: grid; grid-template-columns: 60px 1fr; gap: 8px; align-items: center; margin: 6px 0; font-size: 12px; }
+  .assign-row .bulb-label { color: var(--gold); font-weight: bold; }
+  .assign-row .options { display: flex; gap: 4px; }
+  .assign-row .options button { flex: 1; padding: 6px 0; min-width: 0; }
+  .assign-row .options button.selected { background: var(--accent); color: #1a0d00; border-color: var(--accent); font-weight: bold; }
+  .verdict {
+    font-size: 12px; padding: 8px; margin-top: 8px; border-radius: 4px; text-align: center; line-height: 1.5;
+  }
+  .verdict.right { background: rgba(125,249,168,0.12); color: var(--good); border: 1px solid rgba(125,249,168,0.3); }
+  .verdict.wrong { background: rgba(255,119,51,0.12); color: var(--hot); border: 1px solid rgba(255,119,51,0.3); }
+  .math .step { color: var(--muted); }
+  .math .eq { color: var(--fg); }
+  .math .res { color: var(--gold); font-weight: bold; }
+  .math .key { display: inline-block; padding: 2px 6px; background: rgba(255,179,64,0.15); border: 1px solid rgba(255,179,64,0.4); border-radius: 3px; color: var(--accent); font-weight: bold; }
+</style>
+</head>
+<body>
+<div id="stage"></div>
+
+<div id="left" class="panel">
+  <h1>THREE SWITCHES · THREE BULBS</h1>
+  <p style="font-size:11px;color:var(--muted);margin:4px 0 0;line-height:1.5;">
+    Three switches in this room. Three bulbs in the next. Match each switch to its bulb — but you can only walk through the door once.
+  </p>
+
+  <h2>Phase</h2>
+  <div class="row gold"><span id="phaseLabel">Demo: the trick</span><span id="phaseSub">step 1 / 5</span></div>
+
+  <h2>Switches</h2>
+  <div class="switch-state"><span class="label">A</span><span>switch A</span><span id="stateA" class="state">off</span></div>
+  <div class="switch-state"><span class="label">B</span><span>switch B</span><span id="stateB" class="state">off</span></div>
+  <div class="switch-state"><span class="label">C</span><span>switch C</span><span id="stateC" class="state">off</span></div>
+
+  <h2 id="resultHdr" style="display:none">Your answer</h2>
+  <div id="assignArea"></div>
+  <div id="verdictBox"></div>
+
+  <h2>Action</h2>
+  <div class="btnrow" id="actionRow">
+    <button id="skipDemo">Skip demo →</button>
+  </div>
+</div>
+
+<div id="right" class="panel">
+  <h1>HOW IT WORKS</h1>
+  <div class="math">
+    <div class="step">Each bulb gives you <b>two</b> bits of information, not one:</div>
+    <div class="eq" style="margin:6px 0">• <b>on/off</b> (lit or dark)</div>
+    <div class="eq" style="margin:6px 0">• <b>hot/cold</b> (was it on long enough to warm up?)</div>
+    <div class="step" style="margin-top:8px">The trick:</div>
+    <div class="eq" style="margin:4px 0">1. Turn on <span class="key">A</span>. Wait for it to heat up.</div>
+    <div class="eq" style="margin:4px 0">2. Turn off <span class="key">A</span>, turn on <span class="key">B</span>.</div>
+    <div class="eq" style="margin:4px 0">3. Leave <span class="key">C</span> off the whole time.</div>
+    <div class="eq" style="margin:4px 0">4. Walk into the bulb room.</div>
+    <div class="step" style="margin-top:8px">In the next room:</div>
+    <div class="eq" style="margin:4px 0"><span style="color:var(--gold)">on / lit</span> → <span class="key">B</span></div>
+    <div class="eq" style="margin:4px 0"><span style="color:var(--hot)">off but hot</span> → <span class="key">A</span></div>
+    <div class="eq" style="margin:4px 0"><span style="color:var(--cold)">off and cold</span> → <span class="key">C</span></div>
+  </div>
+</div>
+
+<div id="bottom" class="panel">
+  <div id="narration" class="narrate">Watch carefully — the canonical trick will play out.</div>
+</div>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://unpkg.com/three@0.160.0/build/three.module.js"
+  }
+}
+</script>
+<script type="module">
+import * as THREE from 'three';
+
+// =============================================================================
+// SCENE
+// =============================================================================
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x0a0c14);
+scene.fog = new THREE.Fog(0x0a0c14, 30, 80);
+
+const camera = new THREE.PerspectiveCamera(48, window.innerWidth / window.innerHeight, 0.1, 200);
+camera.position.set(0, 4.5, 11);
+camera.lookAt(0, 2, -2);
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(window.devicePixelRatio);
+renderer.setSize(window.innerWidth, window.innerHeight);
+document.getElementById('stage').appendChild(renderer.domElement);
+
+scene.add(new THREE.AmbientLight(0xffffff, 0.7));
+const sun = new THREE.DirectionalLight(0xfff4d8, 0.9);
+sun.position.set(0, 12, 8);
+scene.add(sun);
+const fill = new THREE.DirectionalLight(0xb0c0d0, 0.4);
+fill.position.set(-5, 8, 6);
+scene.add(fill);
+
+// =============================================================================
+// ROOM GEOMETRY
+// =============================================================================
+const ROOM_W = 12, ROOM_D = 10, ROOM_H = 6;
+const wallMat = new THREE.MeshStandardMaterial({ color: 0x3a3a44, roughness: 0.95, side: THREE.DoubleSide });
+const floorMat = new THREE.MeshStandardMaterial({ color: 0x2a2a34, roughness: 0.95 });
+const ceilingMat = new THREE.MeshStandardMaterial({ color: 0x44444a, roughness: 0.95, side: THREE.BackSide });
+const switchRoomTint = new THREE.MeshStandardMaterial({ color: 0x4a4458, roughness: 0.95, side: THREE.DoubleSide });
+const bulbRoomTint = new THREE.MeshStandardMaterial({ color: 0x44504a, roughness: 0.95, side: THREE.DoubleSide });
+
+// Floor (combined)
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(ROOM_W * 2, ROOM_D), floorMat);
+floor.rotation.x = -Math.PI / 2;
+scene.add(floor);
+
+// Ceiling (combined, but can let light through visually)
+const ceiling = new THREE.Mesh(new THREE.PlaneGeometry(ROOM_W * 2, ROOM_D), ceilingMat);
+ceiling.rotation.x = -Math.PI / 2;
+ceiling.position.y = ROOM_H;
+scene.add(ceiling);
+
+// Back walls (z = -ROOM_D/2)
+const switchBackWall = new THREE.Mesh(new THREE.PlaneGeometry(ROOM_W, ROOM_H), switchRoomTint);
+switchBackWall.position.set(-ROOM_W / 2, ROOM_H / 2, -ROOM_D / 2);
+scene.add(switchBackWall);
+const bulbBackWall = new THREE.Mesh(new THREE.PlaneGeometry(ROOM_W, ROOM_H), bulbRoomTint);
+bulbBackWall.position.set(ROOM_W / 2, ROOM_H / 2, -ROOM_D / 2);
+scene.add(bulbBackWall);
+
+// Front walls intentionally omitted — the rooms are open to the camera so we
+// can see in. Conceptually the rooms are still enclosed; the front is just
+// the "fourth wall" we look through.
+
+// Outer side walls
+const leftWall = new THREE.Mesh(new THREE.PlaneGeometry(ROOM_D, ROOM_H), wallMat);
+leftWall.position.set(-ROOM_W, ROOM_H / 2, 0);
+leftWall.rotation.y = Math.PI / 2;
+scene.add(leftWall);
+const rightWall = new THREE.Mesh(new THREE.PlaneGeometry(ROOM_D, ROOM_H), wallMat);
+rightWall.position.set(ROOM_W, ROOM_H / 2, 0);
+rightWall.rotation.y = -Math.PI / 2;
+scene.add(rightWall);
+
+// Middle wall with door — wall pieces around a door cutout
+const DOOR_W = 2.2, DOOR_H = 4.0;
+function buildDividingWall() {
+  const g = new THREE.Group();
+  const middleMat = new THREE.MeshStandardMaterial({ color: 0x383844, roughness: 0.95, side: THREE.DoubleSide });
+  // Above door
+  const above = new THREE.Mesh(new THREE.PlaneGeometry(DOOR_W, ROOM_H - DOOR_H), middleMat);
+  above.position.set(0, DOOR_H + (ROOM_H - DOOR_H) / 2, 0);
+  above.rotation.y = Math.PI / 2;
+  g.add(above);
+  // Left of door (z < -DOOR_W/2)
+  const left = new THREE.Mesh(new THREE.PlaneGeometry((ROOM_D - DOOR_W) / 2, ROOM_H), middleMat);
+  left.position.set(0, ROOM_H / 2, -ROOM_D / 4 - DOOR_W / 4);
+  left.rotation.y = Math.PI / 2;
+  g.add(left);
+  // Right of door (z > +DOOR_W/2)
+  const right = new THREE.Mesh(new THREE.PlaneGeometry((ROOM_D - DOOR_W) / 2, ROOM_H), middleMat);
+  right.position.set(0, ROOM_H / 2, ROOM_D / 4 + DOOR_W / 4);
+  right.rotation.y = Math.PI / 2;
+  g.add(right);
+  return g;
+}
+scene.add(buildDividingWall());
+
+// Door (animated — slides up/down)
+const doorMat = new THREE.MeshStandardMaterial({ color: 0x6a4830, roughness: 0.6, side: THREE.DoubleSide });
+const door = new THREE.Mesh(new THREE.PlaneGeometry(DOOR_W, DOOR_H), doorMat);
+door.position.set(0, DOOR_H / 2, 0);
+door.rotation.y = Math.PI / 2;
+scene.add(door);
+const doorState = { open: false, t: 0 }; // 0 closed, 1 fully open
+
+// =============================================================================
+// SWITCHES (3 toggle switches on the back wall of the switch room)
+// =============================================================================
+const switchPlateMat = new THREE.MeshStandardMaterial({ color: 0xeae0c8, roughness: 0.5 });
+const switchLeverOff = new THREE.MeshStandardMaterial({ color: 0x2a2024, roughness: 0.4, metalness: 0.4 });
+const switchLeverOn  = new THREE.MeshStandardMaterial({ color: 0xffb340, roughness: 0.3, metalness: 0.3, emissive: 0x442800, emissiveIntensity: 0.4 });
+
+function buildSwitch(label) {
+  const g = new THREE.Group();
+  // Plate
+  const plate = new THREE.Mesh(new THREE.BoxGeometry(0.9, 1.2, 0.06), switchPlateMat);
+  g.add(plate);
+  // Toggle housing (small box behind lever)
+  const housing = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.32, 0.16), new THREE.MeshStandardMaterial({ color: 0x14100c, roughness: 0.7 }));
+  housing.position.z = 0.08;
+  g.add(housing);
+  // Lever
+  const lever = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.45, 0.12), switchLeverOff);
+  // Pivot: position so it rotates around its base
+  lever.geometry.translate(0, 0.225, 0);
+  lever.position.set(0, 0, 0.2);
+  g.add(lever);
+  // Label engraved on plate
+  const cv = document.createElement('canvas');
+  cv.width = 128; cv.height = 64;
+  const ctx = cv.getContext('2d');
+  ctx.fillStyle = '#eae0c8'; ctx.fillRect(0, 0, 128, 64);
+  ctx.fillStyle = '#1a1410';
+  ctx.font = 'bold 36px ui-monospace, Menlo';
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText(label, 64, 32);
+  const tex = new THREE.CanvasTexture(cv); tex.anisotropy = 4;
+  const labelMat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.7 });
+  const labelMesh = new THREE.Mesh(new THREE.PlaneGeometry(0.55, 0.27), labelMat);
+  labelMesh.position.set(0, -0.42, 0.04);
+  g.add(labelMesh);
+  return { group: g, lever, plate };
+}
+
+const switches = [];
+{
+  const xs = [-9, -7, -5];
+  const labels = ['A', 'B', 'C'];
+  for (let i = 0; i < 3; i++) {
+    const sw = buildSwitch(labels[i]);
+    sw.group.position.set(xs[i], 3, -ROOM_D / 2 + 0.05);
+    scene.add(sw.group);
+    switches.push({
+      id: labels[i],
+      isOn: false,
+      group: sw.group,
+      lever: sw.lever,
+      bulbId: null,
+      onTimeAccum: 0, // for matching with bulbs (used during demo only)
+    });
+  }
+}
+
+// =============================================================================
+// BULBS (3 hanging bulbs in the bulb room)
+// =============================================================================
+const bulbs = [];
+{
+  const xs = [3, 6, 9];
+  for (let i = 0; i < 3; i++) {
+    const cordMat = new THREE.MeshStandardMaterial({ color: 0x14110c, roughness: 0.9 });
+    const cord = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 1.6, 8), cordMat);
+    cord.position.set(xs[i], ROOM_H - 0.8, -1);
+    scene.add(cord);
+    // Socket
+    const socketMat = new THREE.MeshStandardMaterial({ color: 0x1a1410, metalness: 0.4, roughness: 0.5 });
+    const socket = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.22, 0.3, 12), socketMat);
+    socket.position.set(xs[i], ROOM_H - 1.6, -1);
+    scene.add(socket);
+    // Bulb glass
+    const bulbMat = new THREE.MeshStandardMaterial({
+      color: 0xfff4d0, emissive: 0x000000, emissiveIntensity: 0,
+      roughness: 0.25, metalness: 0.0, transparent: true, opacity: 0.95,
+    });
+    const glass = new THREE.Mesh(new THREE.SphereGeometry(0.4, 20, 16), bulbMat);
+    glass.position.set(xs[i], ROOM_H - 1.95, -1);
+    scene.add(glass);
+    // Filament — tiny line glowing
+    const filamentMat = new THREE.MeshBasicMaterial({ color: 0xff8833, transparent: true, opacity: 0 });
+    const filament = new THREE.Mesh(new THREE.CapsuleGeometry(0.04, 0.18, 4, 8), filamentMat);
+    filament.position.set(xs[i], ROOM_H - 1.95, -1);
+    scene.add(filament);
+    // Heat haze (a slightly larger transparent red sphere that fades in with temp)
+    const hazeMat = new THREE.MeshBasicMaterial({ color: 0xff4422, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false });
+    const haze = new THREE.Mesh(new THREE.SphereGeometry(0.62, 16, 12), hazeMat);
+    haze.position.set(xs[i], ROOM_H - 1.95, -1);
+    scene.add(haze);
+    // Point light
+    const light = new THREE.PointLight(0xffd48a, 0, 12, 2);
+    light.position.set(xs[i], ROOM_H - 1.95, -1);
+    scene.add(light);
+    // Number label above
+    const numCv = document.createElement('canvas');
+    numCv.width = 256; numCv.height = 128;
+    const nctx = numCv.getContext('2d');
+    nctx.fillStyle = 'rgba(0,0,0,0)'; nctx.fillRect(0, 0, 256, 128);
+    nctx.font = 'bold 88px ui-monospace, Menlo';
+    nctx.textAlign = 'center'; nctx.textBaseline = 'middle';
+    nctx.fillStyle = '#ffd24a';
+    nctx.shadowColor = 'rgba(0,0,0,0.8)'; nctx.shadowBlur = 12;
+    nctx.fillText(String(i + 1), 128, 64);
+    const numTex = new THREE.CanvasTexture(numCv);
+    const numSprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: numTex, transparent: true, depthTest: false }));
+    numSprite.scale.set(1.4, 0.7, 1);
+    numSprite.position.set(xs[i], ROOM_H - 0.2, -1);
+    numSprite.renderOrder = 100;
+    scene.add(numSprite);
+    // Status sprite (HOT/WARM/COLD/LIT)
+    const statCv = document.createElement('canvas');
+    statCv.width = 384; statCv.height = 128;
+    const statTex = new THREE.CanvasTexture(statCv);
+    const statSprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: statTex, transparent: true, depthTest: false }));
+    statSprite.scale.set(2.4, 0.8, 1);
+    statSprite.position.set(xs[i], ROOM_H - 2.9, -1);
+    statSprite.renderOrder = 100;
+    statSprite.visible = false;
+    scene.add(statSprite);
+
+    bulbs.push({
+      id: i + 1,
+      glass, filament, haze, light, bulbMat, filamentMat, hazeMat,
+      isLit: false,
+      temp: 0, // 0..100
+      switchId: null,
+      statSprite, statTex, statCv,
+    });
+  }
+}
+
+function setBulbStatus(bulb, statusText, color) {
+  const ctx = bulb.statCv.getContext('2d');
+  ctx.clearRect(0, 0, bulb.statCv.width, bulb.statCv.height);
+  ctx.font = 'bold 64px ui-monospace, Menlo';
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillStyle = color;
+  ctx.shadowColor = 'rgba(0,0,0,0.85)'; ctx.shadowBlur = 14;
+  ctx.fillText(statusText, bulb.statCv.width / 2, bulb.statCv.height / 2);
+  bulb.statTex.needsUpdate = true;
+  bulb.statSprite.visible = true;
+}
+function hideBulbStatus(bulb) { bulb.statSprite.visible = false; }
+
+// =============================================================================
+// SWITCH / BULB STATE LOGIC
+// =============================================================================
+const HEAT_RATE = 28;   // temp/sec while lit
+const COOL_RATE = 4;    // temp/sec while unlit (slow decay)
+const HOT_THRESHOLD = 35;
+const WARM_THRESHOLD = 12;
+let timeMul = 1; // can speed up time during demo
+
+function flipSwitch(sw, on) {
+  sw.isOn = on;
+  // Animate lever
+  sw.lever.userData.targetAngle = on ? 0.5 : -0.5;
+  sw.lever.material = on ? switchLeverOn : switchLeverOff;
+  // Apply to bulb
+  if (sw.bulbId !== null) {
+    const b = bulbs[sw.bulbId - 1];
+    b.isLit = on;
+  }
+}
+
+function updateLevers(dt) {
+  for (const sw of switches) {
+    const target = sw.lever.userData.targetAngle ?? -0.5;
+    sw.lever.rotation.x = THREE.MathUtils.lerp(sw.lever.rotation.x, target, Math.min(1, dt * 14));
+  }
+}
+
+function updateBulbs(dt) {
+  for (const b of bulbs) {
+    if (b.isLit) {
+      b.temp = Math.min(100, b.temp + dt * HEAT_RATE * timeMul);
+    } else {
+      b.temp = Math.max(0, b.temp - dt * COOL_RATE * timeMul);
+    }
+    // Visuals
+    const lit = b.isLit ? 1 : 0;
+    b.bulbMat.emissive.setHex(0xffd48a);
+    b.bulbMat.emissiveIntensity = lit * 1.6;
+    b.filamentMat.opacity = lit;
+    b.light.intensity = lit * 2.5;
+    // Heat haze
+    const hazeAmt = Math.min(0.45, Math.max(0, (b.temp - WARM_THRESHOLD) / 100));
+    b.hazeMat.opacity = hazeAmt;
+    // Glass tint shifts toward warm/red as it heats
+    const tint = b.temp / 100;
+    b.bulbMat.color.setRGB(1, 1 - tint * 0.35, 1 - tint * 0.55);
+    // Status sprite update during inspect / result
+    if (showStatuses) {
+      let txt = '', col = '';
+      if (b.isLit) { txt = 'ON / LIT'; col = '#ffd24a'; }
+      else if (b.temp >= HOT_THRESHOLD) { txt = 'OFF, HOT'; col = '#ff7733'; }
+      else if (b.temp >= WARM_THRESHOLD) { txt = 'OFF, WARM'; col = '#f0c050'; }
+      else { txt = 'OFF, COLD'; col = '#6ab8ff'; }
+      setBulbStatus(b, txt, col);
+    } else {
+      hideBulbStatus(b);
+    }
+  }
+}
+
+// =============================================================================
+// CAMERA RIG (lerps to named viewpoints)
+// =============================================================================
+const CAMERA_VIEWS = {
+  overview:   { pos: new THREE.Vector3(0, 4.5, 11), tgt: new THREE.Vector3(0, 2, -2) },
+  switchRoom: { pos: new THREE.Vector3(-2, 3, 5),   tgt: new THREE.Vector3(-3, 2.5, -2) },
+  doorway:    { pos: new THREE.Vector3(-1, 2.5, 4), tgt: new THREE.Vector3(3, 2.8, -2) },
+  bulbRoom:   { pos: new THREE.Vector3(6, 3.2, 5),  tgt: new THREE.Vector3(6, 4, -1) },
+};
+const camPos = new THREE.Vector3().copy(CAMERA_VIEWS.overview.pos);
+const camTgt = new THREE.Vector3().copy(CAMERA_VIEWS.overview.tgt);
+let camTarget = CAMERA_VIEWS.overview;
+let camLerpSpeed = 1.5;
+
+function setCameraView(view, speed = 1.5) {
+  camTarget = CAMERA_VIEWS[view];
+  camLerpSpeed = speed;
+}
+
+function updateCamera(dt) {
+  camPos.lerp(camTarget.pos, Math.min(1, dt * camLerpSpeed));
+  camTgt.lerp(camTarget.tgt, Math.min(1, dt * camLerpSpeed));
+  camera.position.copy(camPos);
+  camera.lookAt(camTgt);
+}
+
+function updateDoor(dt) {
+  const target = doorState.open ? 1 : 0;
+  doorState.t = THREE.MathUtils.lerp(doorState.t, target, Math.min(1, dt * 3));
+  door.position.y = DOOR_H / 2 + doorState.t * (DOOR_H + 0.4);
+}
+
+// =============================================================================
+// PHASES
+// =============================================================================
+let phase = 'demo';
+let showStatuses = false;
+let demoStep = 0;
+let demoT = 0;
+let demoStepDuration = 0;
+let userAssignment = { 1: null, 2: null, 3: null }; // bulbId -> switchId
+
+function setNarration(text) {
+  document.getElementById('narration').textContent = text;
+}
+function setPhaseLabel(main, sub) {
+  document.getElementById('phaseLabel').textContent = main;
+  document.getElementById('phaseSub').textContent = sub;
+}
+function updateSwitchUI() {
+  for (const sw of switches) {
+    document.getElementById(`state${sw.id}`).textContent = sw.isOn ? 'ON' : 'off';
+    document.getElementById(`state${sw.id}`).style.color = sw.isOn ? 'var(--accent)' : 'var(--muted)';
+  }
+}
+
+// ----- DEMO -----
+const demoSteps = [
+  { dur: 2.6, narration: 'Three switches on the LEFT wall · three bulbs hanging in the room on the RIGHT · the door between is closed. You can only walk through it once.', enter() {
+    setCameraView('overview', 1.0);
+    switches.forEach((s, i) => s.bulbId = [1, 2, 3][i]); // A→1, B→2, C→3 for demo clarity
+    for (const sw of switches) flipSwitch(sw, false);
+    for (const b of bulbs) { b.temp = 0; }
+  }},
+  { dur: 1.6, narration: 'Step 1 — Turn on switch A. (Watch the lever flip up.)', enter() {
+    setCameraView('switchRoom', 1.4);
+    setTimeout(() => flipSwitch(switches[0], true), 700);
+  }},
+  { dur: 3.2, narration: '...wait ~5 minutes for bulb A to heat up. (We\'ll fast-forward.)', enter() { timeMul = 8; }},
+  { dur: 1.4, narration: 'Step 2 — Turn off A and turn on B.', enter() {
+    timeMul = 1;
+    flipSwitch(switches[0], false);
+    flipSwitch(switches[1], true);
+  }},
+  { dur: 1.6, narration: 'Step 3 — Walk through the door and inspect.', enter() {
+    doorState.open = true;
+    setCameraView('doorway', 1.2);
+  }},
+  { dur: 2.2, narration: 'Now look at the bulbs.', enter() {
+    setCameraView('bulbRoom', 1.6);
+  }},
+  { dur: 4.5, narration: 'Bulb 2 is LIT → controlled by switch B. Bulb 1 is OFF but HOT → switch A. Bulb 3 is OFF and COLD → switch C.', enter() {
+    showStatuses = true;
+  }},
+];
+
+function startDemo() {
+  phase = 'demo';
+  demoStep = 0;
+  demoT = 0;
+  showStatuses = false;
+  doorState.open = false;
+  setPhaseLabel('Demo: the trick', `step 1 / ${demoSteps.length}`);
+  setCameraView('overview', 2);
+  for (const sw of switches) flipSwitch(sw, false);
+  for (const b of bulbs) { b.temp = 0; }
+  setActionRow(`<button id="skipDemo">Skip demo →</button>`);
+  document.getElementById('skipDemo').addEventListener('click', endDemo);
+  demoSteps[0].enter();
+  setNarration(demoSteps[0].narration);
+  demoStepDuration = demoSteps[0].dur;
+}
+
+function updateDemo(dt) {
+  if (phase !== 'demo') return;
+  demoT += dt;
+  if (demoT >= demoStepDuration) {
+    demoStep++;
+    if (demoStep >= demoSteps.length) {
+      endDemo();
+      return;
+    }
+    demoT = 0;
+    demoStepDuration = demoSteps[demoStep].dur;
+    demoSteps[demoStep].enter();
+    setNarration(demoSteps[demoStep].narration);
+    setPhaseLabel('Demo: the trick', `step ${demoStep + 1} / ${demoSteps.length}`);
+  }
+}
+
+function endDemo() {
+  showStatuses = false;
+  for (const b of bulbs) hideBulbStatus(b);
+  startPlay();
+}
+
+// ----- PLAY -----
+function shuffle(arr) {
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+}
+
+function startPlay() {
+  phase = 'play';
+  // Randomize the switch→bulb mapping (hidden from the user)
+  const bulbIds = shuffle([1, 2, 3]);
+  switches.forEach((s, i) => s.bulbId = bulbIds[i]);
+  // Reset world
+  for (const sw of switches) flipSwitch(sw, false);
+  for (const b of bulbs) { b.temp = 0; }
+  doorState.open = false;
+  showStatuses = false;
+  timeMul = 4; // make heating up tolerable in real time
+  setCameraView('switchRoom', 2);
+  setPhaseLabel('Your turn', 'flip switches, then inspect');
+  setNarration('Flip the switches however you like, then click "Inspect" to walk through the door — once.');
+  setActionRow(`
+    <button id="flipA">Flip A</button>
+    <button id="flipB">Flip B</button>
+    <button id="flipC">Flip C</button>
+    <button id="inspect" class="primary">Inspect →</button>
+  `);
+  document.getElementById('flipA').addEventListener('click', () => flipSwitch(switches[0], !switches[0].isOn));
+  document.getElementById('flipB').addEventListener('click', () => flipSwitch(switches[1], !switches[1].isOn));
+  document.getElementById('flipC').addEventListener('click', () => flipSwitch(switches[2], !switches[2].isOn));
+  document.getElementById('inspect').addEventListener('click', startInspect);
+}
+
+function setActionRow(html) {
+  document.getElementById('actionRow').innerHTML = html;
+}
+
+// ----- INSPECT -----
+function startInspect() {
+  phase = 'inspect';
+  // Lock switches: disable buttons but keep their states applied
+  // (bulbs keep heating/cooling — but we freeze the world by stopping time mul soon)
+  doorState.open = true;
+  showStatuses = true;
+  setCameraView('doorway', 1.4);
+  setPhaseLabel('Inspect', 'identify each bulb');
+  setNarration('You\'re walking through the door. Watch which bulb is lit and feel which is hot.');
+  setActionRow(`<button id="lockIn" class="primary" disabled>Choose assignments →</button>`);
+  setTimeout(() => {
+    setCameraView('bulbRoom', 1.4);
+    setNarration('Now match each bulb to the switch you think controls it.');
+    setTimeout(showAssignmentUI, 1300);
+  }, 1400);
+}
+
+function showAssignmentUI() {
+  document.getElementById('resultHdr').style.display = '';
+  // Build assignment rows
+  const wrap = document.getElementById('assignArea');
+  wrap.innerHTML = '';
+  userAssignment = { 1: null, 2: null, 3: null };
+  for (let id = 1; id <= 3; id++) {
+    const row = document.createElement('div');
+    row.className = 'assign-row';
+    row.innerHTML = `<span class="bulb-label">Bulb ${id}</span>
+      <span class="options">
+        <button data-bulb="${id}" data-sw="A">A</button>
+        <button data-bulb="${id}" data-sw="B">B</button>
+        <button data-bulb="${id}" data-sw="C">C</button>
+      </span>`;
+    wrap.appendChild(row);
+  }
+  wrap.querySelectorAll('button').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const id = +btn.dataset.bulb, sw = btn.dataset.sw;
+      // If this switch was already assigned to another bulb, clear that
+      for (const k of [1, 2, 3]) if (userAssignment[k] === sw) userAssignment[k] = null;
+      userAssignment[id] = sw;
+      // Refresh button selection state
+      wrap.querySelectorAll(`button`).forEach(b => {
+        const bid = +b.dataset.bulb, bsw = b.dataset.sw;
+        b.classList.toggle('selected', userAssignment[bid] === bsw);
+      });
+      const allSet = [1, 2, 3].every(k => userAssignment[k] !== null);
+      const lockBtn = document.getElementById('lockIn');
+      if (lockBtn) lockBtn.disabled = !allSet;
+    });
+  });
+  setActionRow(`<button id="lockIn" class="primary" disabled>Lock in →</button>
+                <button id="resetTry">⟲ Try again</button>`);
+  document.getElementById('lockIn').addEventListener('click', scoreAnswer);
+  document.getElementById('resetTry').addEventListener('click', startPlay);
+}
+
+function scoreAnswer() {
+  phase = 'result';
+  // True mapping: switch.bulbId → which bulb that switch controls
+  // We need bulbId → switchId
+  const truth = {};
+  for (const sw of switches) truth[sw.bulbId] = sw.id;
+  let correct = 0;
+  const lines = [];
+  for (let id = 1; id <= 3; id++) {
+    const guess = userAssignment[id];
+    const right = truth[id];
+    const isCorrect = guess === right;
+    if (isCorrect) correct++;
+    lines.push(`Bulb ${id}: you said <b>${guess}</b>, actual <b>${right}</b> ${isCorrect ? '✓' : '✗'}`);
+  }
+  const v = document.getElementById('verdictBox');
+  v.innerHTML = `<div class="verdict ${correct === 3 ? 'right' : 'wrong'}">
+    ${correct} / 3 correct<br>${lines.join('<br>')}
+  </div>`;
+  setNarration(correct === 3 ? '🎯 Perfect — you found the trick.' : `Got ${correct} / 3. Try again with the canonical method.`);
+  setActionRow(`<button id="replay" class="primary">Try again</button>
+                <button id="watchAgain">Watch demo again</button>`);
+  document.getElementById('replay').addEventListener('click', startPlay);
+  document.getElementById('watchAgain').addEventListener('click', () => {
+    document.getElementById('resultHdr').style.display = 'none';
+    document.getElementById('assignArea').innerHTML = '';
+    document.getElementById('verdictBox').innerHTML = '';
+    startDemo();
+  });
+}
+
+// =============================================================================
+// LOOP
+// =============================================================================
+let last = performance.now();
+function animate(now) {
+  const dt = Math.min(0.1, (now - last) / 1000); last = now;
+  updateLevers(dt);
+  updateBulbs(dt);
+  updateCamera(dt);
+  updateDoor(dt);
+  if (phase === 'demo') updateDemo(dt);
+  updateSwitchUI();
+  renderer.render(scene, camera);
+  requestAnimationFrame(animate);
+}
+
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+
+startDemo();
+requestAnimationFrame(animate);
+</script>
+</body>
+</html>
