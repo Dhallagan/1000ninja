@@ -1,0 +1,695 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<title>Balloon Risk · BART</title>
+<style>
+  :root {
+    --bg: #0a0c14; --panel: rgba(15,18,24,0.9); --border: #2a3040;
+    --fg: #e6e6e6; --muted: #889; --accent: #f08040; --good: #7df9a8; --gold: #ffd24a; --bad: #e04050;
+  }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg); font-family: ui-monospace, Menlo, monospace; overflow: hidden; }
+  #stage { position: fixed; inset: 0; }
+  .panel { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 12px 14px; }
+  #left  { position: absolute; top: 12px; left: 12px; z-index: 10; width: 290px; }
+  #right { position: absolute; top: 12px; right: 12px; z-index: 10; width: 320px; max-height: calc(100vh - 24px); overflow-y: auto; }
+  h1 { font-size: 13px; margin: 0 0 8px; letter-spacing: 1.5px; color: var(--accent); }
+  h2 { font-size: 11px; margin: 14px 0 6px; letter-spacing: 1px; color: var(--muted); text-transform: uppercase; }
+  .row { display: flex; justify-content: space-between; gap: 12px; font-size: 12px; margin: 3px 0; }
+  .row span:last-child { color: var(--good); }
+  .row.gold span:last-child { color: var(--gold); font-weight: bold; }
+  .row.bad span:last-child { color: var(--bad); font-weight: bold; }
+  .row.advise span:last-child { font-weight: bold; }
+  .btnrow { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+  button { flex: 1; padding: 10px; font-family: inherit; font-size: 13px;
+    background: #1d2330; color: var(--fg); border: 1px solid var(--border); border-radius: 4px; cursor: pointer; min-width: 80px; }
+  button:hover:not(:disabled) { background: #28304a; border-color: var(--accent); }
+  button:disabled { opacity: 0.4; cursor: not-allowed; }
+  button.primary { background: var(--accent); color: #1a0d00; border-color: var(--accent); font-weight: bold; }
+  button.primary:hover:not(:disabled) { background: #ff9f60; }
+  button.secondary { background: var(--good); color: #04200d; border-color: var(--good); font-weight: bold; }
+  button.secondary:hover:not(:disabled) { background: #9affb0; }
+  .math { font-size: 12px; line-height: 1.55; }
+  .math .step { color: var(--muted); }
+  .math .eq { color: var(--fg); }
+  .math .res { color: var(--gold); font-weight: bold; }
+  .ctrl { display: grid; grid-template-columns: 80px 1fr 36px; gap: 8px; align-items: center; font-size: 12px; margin: 6px 0; }
+  .ctrl input[type=range] { width: 100%; }
+  .ctrl span:last-child { text-align: right; color: var(--good); }
+  .history { display: flex; flex-direction: column; gap: 4px; max-height: 140px; overflow-y: auto; padding-right: 4px; }
+  .hist-row { display: grid; grid-template-columns: 14px 1fr 50px 60px; gap: 6px; align-items: center; font-size: 11px; padding: 3px 4px; border-radius: 3px; background: rgba(0,0,0,0.2); }
+  .hist-chip { width: 10px; height: 10px; border-radius: 50%; }
+  .hist-result.pop { color: var(--bad); font-weight: bold; }
+  .hist-result.bank { color: var(--good); font-weight: bold; }
+  canvas.chart { display: block; width: 100%; height: 110px; background: rgba(0,0,0,0.25); border-radius: 4px; margin-top: 6px; }
+  .legend { display: flex; gap: 10px; font-size: 10px; color: var(--muted); margin-top: 4px; flex-wrap: wrap; }
+  .legend i { display: inline-block; width: 10px; height: 2px; vertical-align: middle; margin-right: 4px; }
+  @keyframes hsFlash {
+    0%, 100% { background: transparent; box-shadow: none; }
+    25%, 75% { background: rgba(255,210,74,0.28); box-shadow: 0 0 12px rgba(255,210,74,0.4); }
+  }
+  .row.flash { animation: hsFlash 1.6s ease; padding: 0 4px; border-radius: 3px; }
+
+  #topStats {
+    position: absolute; top: 24px; left: 50%; transform: translateX(-50%);
+    z-index: 5; pointer-events: none;
+    display: flex; gap: 90px; align-items: flex-start;
+    font-family: ui-monospace, Menlo, monospace;
+  }
+  .stat { text-align: center; }
+  .stat .label {
+    font-size: 11px; letter-spacing: 4px; opacity: 0.75; margin-bottom: 6px;
+  }
+  .stat .value {
+    font-size: 56px; font-weight: bold; line-height: 1;
+  }
+  .stat .label.gold, .stat .value.gold { color: var(--gold); }
+  .stat .value.gold { text-shadow: 0 0 24px rgba(255,210,74,0.55), 0 0 4px rgba(0,0,0,0.6); }
+  .stat .label.good, .stat .value.good { color: var(--good); }
+  .stat .value.good { text-shadow: 0 0 24px rgba(125,249,168,0.55), 0 0 4px rgba(0,0,0,0.6); }
+  @keyframes valuePop {
+    0%, 100% { transform: scale(1.0); }
+    30%      { transform: scale(1.22); }
+  }
+  .stat .value.flash { animation: valuePop 1.0s ease; }
+
+  .bank-toast {
+    position: absolute; left: 50%; top: 38%;
+    font-family: ui-monospace, Menlo, monospace;
+    font-size: 80px; font-weight: bold; color: var(--good);
+    text-shadow: 0 0 28px rgba(125,249,168,0.85), 0 0 4px rgba(0,0,0,0.6);
+    pointer-events: none; z-index: 10;
+    animation: bankToast 1.3s ease-out forwards;
+  }
+  @keyframes bankToast {
+    0%   { transform: translate(-50%, 0)    scale(0.55); opacity: 0; }
+    18%  { transform: translate(-50%, -12px) scale(1.15); opacity: 1; }
+    55%  { transform: translate(-50%, -70px) scale(1.05); opacity: 1; }
+    100% { transform: translate(-50%, -190px) scale(1.0);  opacity: 0; }
+  }
+</style>
+</head>
+<body>
+<div id="stage"></div>
+
+<div id="topStats">
+  <div class="stat">
+    <div class="label good">BANKED</div>
+    <div class="value good" id="bankedBig">$0</div>
+  </div>
+  <div class="stat">
+    <div class="label gold">🏆 HIGH SCORE</div>
+    <div class="value gold" id="highScoreBig">$0</div>
+  </div>
+</div>
+
+<div id="left" class="panel">
+  <h1>BALLOON RISK · BART</h1>
+  <p style="font-size:11px;color:var(--muted);margin:4px 0 0;line-height:1.5;">
+    Pump the balloon to earn $1 per pump. Bank to keep your earnings. If it pops, you lose what you earned this round. Each color has a different hidden max.
+  </p>
+
+  <h2>This balloon</h2>
+  <div class="row"><span>Color · max <span style="font-size:9px">N</span>:</span><span id="colorN">—</span></div>
+  <div class="row"><span>Pumps so far:</span><span id="pumps">0</span></div>
+  <div class="row gold"><span>Round earnings:</span><span id="roundEarn">$0</span></div>
+  <div class="row"><span>Pop chance · next pump:</span><span id="popProb">—</span></div>
+  <div class="row"><span>EV · next pump:</span><span id="ev">—</span></div>
+  <div class="row advise"><span>Optimal advice:</span><span id="advice">—</span></div>
+
+  <h2>Action</h2>
+  <div class="btnrow">
+    <button id="pumpBtn" class="primary">🪁 Pump</button>
+    <button id="bankBtn" class="secondary">💰 Bank</button>
+  </div>
+
+  <h2>Totals</h2>
+  <div class="row gold"><span>Banked total:</span><span id="totalBanked">$0</span></div>
+  <div class="row gold" id="highScoreRow"><span>🏆 High score:</span><span id="highScore">$0</span></div>
+  <div class="row"><span>Balloons completed:</span><span id="completed">0</span></div>
+  <div class="row"><span>Avg / balloon:</span><span id="avgManual">—</span></div>
+
+  <h2>History</h2>
+  <div id="history" class="history"></div>
+</div>
+
+<div id="right" class="panel">
+  <h1>MATH</h1>
+  <div class="math">
+    <div class="step">Each balloon has a hidden explosion point E ~ Uniform{1..N}. After k successful pumps:</div>
+    <div class="eq" style="margin:6px 0;text-align:center">P(pop on pump k+1) = 1 / (N − k)</div>
+    <div class="step" style="margin-top:6px">Pumping when bank b = k has expected change:</div>
+    <div class="eq" style="margin:6px 0;text-align:center">ΔE = (N − 2k − 1) / (N − k)</div>
+    <div class="step" style="margin-top:6px">Pump while ΔE &gt; 0 → optimal stop:</div>
+    <div class="eq" style="margin:4px 0;text-align:center;color:var(--gold);font-weight:bold">stop at ⌈(N+1)/2⌉ pumps</div>
+    <div class="step" style="margin-top:6px">Optimal expected reward per balloon:</div>
+    <div class="eq" style="margin:4px 0;text-align:center">T(N − T)/N · max at T = N/2 → <span class="res">N/4</span></div>
+  </div>
+
+  <h2>Strategy curve · E[$] vs stop fraction</h2>
+  <canvas id="strategyChart" class="chart" width="600" height="180"></canvas>
+  <div class="legend">
+    <span><i style="background:var(--accent)"></i>E[$ / balloon] for given color</span>
+    <span><i style="background:var(--gold)"></i>peak at 50%</span>
+    <span><i style="background:var(--good)"></i>your slider</span>
+  </div>
+
+  <h2>Auto-simulate</h2>
+  <div class="ctrl"><label>Stop at %N</label><input id="threshold" type="range" min="1" max="99" value="50" /><span id="thresholdVal">50</span></div>
+  <div class="btnrow">
+    <button id="run100">+100 (threshold)</button>
+    <button id="run100opt">+100 (optimal)</button>
+    <button id="resetStats">⟲ Reset stats</button>
+  </div>
+  <div class="row"><span>Threshold sims:</span><span id="threshN">0</span></div>
+  <div class="row"><span>Threshold avg:</span><span id="threshAvg">—</span></div>
+  <div class="row"><span>Optimal sims:</span><span id="optN">0</span></div>
+  <div class="row gold"><span>Optimal avg:</span><span id="optAvg">—</span></div>
+
+  <h2>Cumulative earnings</h2>
+  <canvas id="cumChart" class="chart" width="600" height="160"></canvas>
+  <div class="legend">
+    <span><i style="background:var(--good)"></i>You</span>
+    <span><i style="background:var(--accent)"></i>Threshold sim</span>
+    <span><i style="background:var(--gold)"></i>Optimal sim</span>
+  </div>
+</div>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://unpkg.com/three@0.160.0/build/three.module.js"
+  }
+}
+</script>
+<script type="module">
+import * as THREE from 'three';
+
+// =============================================================================
+// COLOR PRESETS
+// =============================================================================
+const COLORS = [
+  { name: 'Blue',   N: 8,  hex: 0x4a90e2, rgb: '#4a90e2' },
+  { name: 'Yellow', N: 16, hex: 0xf0c050, rgb: '#f0c050' },
+  { name: 'Orange', N: 32, hex: 0xf08040, rgb: '#f08040' },
+  { name: 'Red',    N: 64, hex: 0xe04050, rgb: '#e04050' },
+];
+// Visual: every pump grows the balloon by the SAME amount, regardless of color N.
+// No cap — capping would leak N too (high-N balloons would visibly stop growing).
+const VISUAL_BASE = 0.5;
+const VISUAL_PER_PUMP = 0.05;
+
+// =============================================================================
+// SCENE
+// =============================================================================
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x0a0c14);
+scene.fog = new THREE.Fog(0x0a0c14, 18, 50);
+
+const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 100);
+camera.position.set(0, 4, 11);
+camera.lookAt(0, 4, 0);
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(window.devicePixelRatio);
+renderer.setSize(window.innerWidth, window.innerHeight);
+document.getElementById('stage').appendChild(renderer.domElement);
+
+scene.add(new THREE.AmbientLight(0xffffff, 0.5));
+const sun = new THREE.DirectionalLight(0xfff4d8, 1.1);
+sun.position.set(6, 14, 8);
+scene.add(sun);
+const fill = new THREE.DirectionalLight(0x90b0d0, 0.4);
+fill.position.set(-5, 8, 6);
+scene.add(fill);
+
+// Faint floor (just a horizon line)
+const floor = new THREE.Mesh(
+  new THREE.PlaneGeometry(40, 40),
+  new THREE.MeshStandardMaterial({ color: 0x14182a, roughness: 0.95 })
+);
+floor.rotation.x = -Math.PI / 2;
+floor.position.y = -1.2;
+scene.add(floor);
+
+// =============================================================================
+// BALLOON
+// =============================================================================
+const balloonGroup = new THREE.Group();
+balloonGroup.position.set(0, 4, 0);
+scene.add(balloonGroup);
+
+const balloonMat = new THREE.MeshStandardMaterial({ color: 0x4a90e2, roughness: 0.35, metalness: 0.05 });
+const balloon = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 32), balloonMat);
+balloon.scale.y = 1.18;
+balloonGroup.add(balloon);
+
+const knotMat = new THREE.MeshStandardMaterial({ color: 0x4a90e2, roughness: 0.5 });
+const knot = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.24, 8), knotMat);
+knot.position.y = -1.28;
+knot.rotation.x = Math.PI;
+balloonGroup.add(knot);
+
+// String hangs from knot down to floor area
+const stringMat = new THREE.LineBasicMaterial({ color: 0x6a7080 });
+const stringGeom = new THREE.BufferGeometry().setFromPoints([
+  new THREE.Vector3(0, -1.4, 0),
+  new THREE.Vector3(0, -5.2, 0),
+]);
+const stringLine = new THREE.Line(stringGeom, stringMat);
+balloonGroup.add(stringLine);
+
+// =============================================================================
+// POP PARTICLES
+// =============================================================================
+const popParticles = [];
+function spawnPop(centerWorldPos, hex) {
+  for (let i = 0; i < 36; i++) {
+    const mat = new THREE.MeshBasicMaterial({ color: hex, transparent: true, opacity: 1 });
+    const m = new THREE.Mesh(new THREE.SphereGeometry(0.07, 6, 6), mat);
+    m.position.copy(centerWorldPos);
+    const v = new THREE.Vector3(
+      (Math.random() - 0.5) * 8,
+      Math.random() * 5 + 1,
+      (Math.random() - 0.5) * 8,
+    );
+    scene.add(m);
+    popParticles.push({ mesh: m, mat, v, life: 0 });
+  }
+}
+function updateParticles(dt) {
+  for (let i = popParticles.length - 1; i >= 0; i--) {
+    const p = popParticles[i];
+    p.life += dt;
+    p.v.y -= 9.8 * dt;
+    p.mesh.position.addScaledVector(p.v, dt);
+    p.mat.opacity = Math.max(0, 1 - p.life / 0.85);
+    if (p.life > 0.85) {
+      scene.remove(p.mesh); p.mesh.geometry.dispose(); p.mat.dispose();
+      popParticles.splice(i, 1);
+    }
+  }
+}
+
+// =============================================================================
+// BALLOON STATE / ANIMATION
+// =============================================================================
+const visual = {
+  scale: 0.0,
+  target: 0.0,
+  yOffset: 0,
+  yTarget: 0,
+  visible: true,
+};
+
+function setBalloonColor(hex) {
+  balloonMat.color.setHex(hex);
+  knotMat.color.setHex(hex);
+}
+
+function updateBalloonVisual(dt) {
+  visual.scale = THREE.MathUtils.lerp(visual.scale, visual.target, Math.min(1, dt * 8));
+  visual.yOffset = THREE.MathUtils.lerp(visual.yOffset, visual.yTarget, Math.min(1, dt * 3));
+  balloonGroup.scale.setScalar(Math.max(0.001, visual.scale));
+  balloonGroup.position.y = 4 + visual.yOffset;
+  balloonGroup.visible = visual.visible && visual.scale > 0.02;
+}
+
+// =============================================================================
+// GAME STATE
+// =============================================================================
+const round = {
+  active: false,
+  color: null, N: 0, hex: 0,
+  E: 0,           // explosion point
+  pumps: 0,       // current pumps
+  earnings: 0,    // = pumps unless popped
+  finished: false,
+};
+
+const stats = {
+  manualHistory: [],   // array of round-end records: { color, N, pumps, banked, popped }
+  manualTotal: 0,
+  manualCount: 0,
+  // running cumulative arrays for charts
+  manualCum: [],
+  threshCum: [],
+  optCum: [],
+  threshTotal: 0, threshCount: 0,
+  optTotal: 0, optCount: 0,
+};
+
+function pickColor() { return COLORS[Math.floor(Math.random() * COLORS.length)]; }
+
+function newBalloon() {
+  const c = pickColor();
+  round.color = c.name;
+  round.N = c.N;
+  round.hex = c.hex;
+  round.E = 1 + Math.floor(Math.random() * c.N);
+  round.pumps = 0;
+  round.earnings = 0;
+  round.finished = false;
+  round.active = true;
+  // Visual reset
+  setBalloonColor(c.hex);
+  visual.target = 0.5; // grow in to "fresh balloon" size
+  visual.yTarget = 0;
+  visual.visible = true;
+  updateUI();
+}
+
+function pump() {
+  if (!round.active || round.finished) return;
+  round.pumps++;
+  const popped = round.pumps >= round.E;
+  if (popped) {
+    // Pop! Visual + record
+    round.earnings = 0;
+    round.finished = true;
+    round.active = false;
+    spawnPop(balloonGroup.position.clone(), round.hex);
+    visual.target = 0.0;
+    visual.visible = false;
+    recordRound({ color: round.color, hex: round.hex, N: round.N, pumps: round.pumps, banked: 0, popped: true });
+    setTimeout(newBalloon, 1200);
+  } else {
+    round.earnings = round.pumps;
+    // Constant growth per pump — uncapped so high-N balloons keep inflating.
+    visual.target = VISUAL_BASE + round.pumps * VISUAL_PER_PUMP;
+  }
+  updateUI();
+}
+
+function bank() {
+  if (!round.active || round.finished) return;
+  const banked = round.pumps;
+  round.finished = true;
+  round.active = false;
+  // Float-and-shrink animation
+  visual.target = 0.0;
+  visual.yTarget = 4;
+  recordRound({ color: round.color, hex: round.hex, N: round.N, pumps: round.pumps, banked, popped: false });
+  if (banked > 0) {
+    showBankToast(banked);
+    flashElem('bankedBig');
+  }
+  setTimeout(newBalloon, 1100);
+  updateUI();
+}
+
+function recordRound(rec) {
+  stats.manualHistory.unshift(rec); // newest first for display
+  if (stats.manualHistory.length > 50) stats.manualHistory.pop();
+  stats.manualTotal += rec.banked;
+  stats.manualCount++;
+  stats.manualCum.push(stats.manualTotal);
+  maybeUpdateHighScore();
+  drawCharts();
+  renderHistory();
+}
+
+// =============================================================================
+// HIGH SCORE (persisted in localStorage)
+// =============================================================================
+const HIGH_SCORE_KEY = 'bart_highscore';
+let highScore = 0;
+try { highScore = parseInt(localStorage.getItem(HIGH_SCORE_KEY) || '0', 10) || 0; } catch (e) {}
+
+function setHighScoreUI() {
+  document.getElementById('highScore').textContent = `$${highScore}`;
+  document.getElementById('highScoreBig').textContent = `$${highScore}`;
+}
+
+function flashElem(id) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash');
+}
+
+function showBankToast(amount) {
+  const el = document.createElement('div');
+  el.className = 'bank-toast';
+  el.textContent = `+$${amount}`;
+  document.body.appendChild(el);
+  setTimeout(() => el.remove(), 1300);
+}
+
+function maybeUpdateHighScore() {
+  if (stats.manualTotal > highScore) {
+    highScore = stats.manualTotal;
+    try { localStorage.setItem(HIGH_SCORE_KEY, String(highScore)); } catch (e) {}
+    setHighScoreUI();
+    const row = document.getElementById('highScoreRow');
+    row.classList.remove('flash'); void row.offsetWidth; row.classList.add('flash');
+    flashElem('highScoreBig');
+  }
+}
+
+// =============================================================================
+// SIMULATIONS
+// =============================================================================
+function simBalloonOptimal() {
+  const c = COLORS[Math.floor(Math.random() * COLORS.length)];
+  const E = 1 + Math.floor(Math.random() * c.N);
+  // Optimal stop at T = ⌈(N+1)/2⌉
+  const T = Math.ceil((c.N + 1) / 2);
+  return E > T ? T : 0;
+}
+function simBalloonThreshold(pct) {
+  const c = COLORS[Math.floor(Math.random() * COLORS.length)];
+  const E = 1 + Math.floor(Math.random() * c.N);
+  const T = Math.max(1, Math.floor((pct / 100) * c.N));
+  return E > T ? T : 0;
+}
+function runMany(n, kind) {
+  const pct = +document.getElementById('threshold').value;
+  for (let i = 0; i < n; i++) {
+    const reward = kind === 'opt' ? simBalloonOptimal() : simBalloonThreshold(pct);
+    if (kind === 'opt') {
+      stats.optTotal += reward; stats.optCount++; stats.optCum.push(stats.optTotal);
+    } else {
+      stats.threshTotal += reward; stats.threshCount++; stats.threshCum.push(stats.threshTotal);
+    }
+  }
+  drawCharts();
+  updateSimUI();
+}
+
+// =============================================================================
+// UI
+// =============================================================================
+function updateUI() {
+  if (round.color) {
+    document.getElementById('colorN').innerHTML = `<span style="color:${COLORS.find(c=>c.name===round.color).rgb}">${round.color}</span> · N=${round.N}`;
+  }
+  document.getElementById('pumps').textContent = round.pumps;
+  document.getElementById('roundEarn').textContent = `$${round.earnings}`;
+  // Pop probability of next pump given current state
+  const k = round.pumps;
+  const remaining = round.N - k;
+  if (remaining > 0 && round.active) {
+    const pPop = 1 / remaining;
+    const ev = (round.N - 2 * k - 1) / (round.N - k);
+    document.getElementById('popProb').textContent = `${(pPop * 100).toFixed(1)}%`;
+    document.getElementById('ev').textContent = `${ev >= 0 ? '+' : ''}${ev.toFixed(3)}`;
+    document.getElementById('ev').style.color = ev >= 0 ? 'var(--good)' : 'var(--bad)';
+    const advice = ev > 0 ? 'PUMP' : 'BANK';
+    document.getElementById('advice').textContent = advice;
+    document.getElementById('advice').style.color = advice === 'PUMP' ? 'var(--good)' : 'var(--bad)';
+  } else {
+    document.getElementById('popProb').textContent = '—';
+    document.getElementById('ev').textContent = '—';
+    document.getElementById('advice').textContent = '—';
+  }
+  document.getElementById('totalBanked').textContent = `$${stats.manualTotal}`;
+  document.getElementById('bankedBig').textContent = `$${stats.manualTotal}`;
+  document.getElementById('completed').textContent = stats.manualCount;
+  document.getElementById('avgManual').textContent = stats.manualCount === 0 ? '—' : `$${(stats.manualTotal / stats.manualCount).toFixed(2)}`;
+  document.getElementById('pumpBtn').disabled = !round.active;
+  document.getElementById('bankBtn').disabled = !round.active;
+}
+
+function updateSimUI() {
+  document.getElementById('threshN').textContent = stats.threshCount;
+  document.getElementById('threshAvg').textContent = stats.threshCount === 0 ? '—' : `$${(stats.threshTotal / stats.threshCount).toFixed(2)}`;
+  document.getElementById('optN').textContent = stats.optCount;
+  document.getElementById('optAvg').textContent = stats.optCount === 0 ? '—' : `$${(stats.optTotal / stats.optCount).toFixed(2)}`;
+}
+
+function renderHistory() {
+  const wrap = document.getElementById('history');
+  wrap.innerHTML = '';
+  if (stats.manualHistory.length === 0) { wrap.innerHTML = '<div style="font-size:11px;color:var(--muted)">no balloons yet</div>'; return; }
+  for (const rec of stats.manualHistory.slice(0, 12)) {
+    const row = document.createElement('div');
+    row.className = 'hist-row';
+    row.innerHTML = `
+      <span class="hist-chip" style="background:${COLORS.find(c=>c.name===rec.color).rgb}"></span>
+      <span>${rec.color} · N=${rec.N}</span>
+      <span>${rec.pumps} pumps</span>
+      <span class="hist-result ${rec.popped ? 'pop' : 'bank'}">${rec.popped ? '✗ POP' : `+$${rec.banked}`}</span>
+    `;
+    wrap.appendChild(row);
+  }
+}
+
+// =============================================================================
+// CHARTS
+// =============================================================================
+function drawStrategyChart() {
+  const cv = document.getElementById('strategyChart');
+  const ctx = cv.getContext('2d');
+  const W = cv.width, H = cv.height;
+  ctx.clearRect(0, 0, W, H);
+  const left = 36, right = W - 12, top = 14, bot = H - 22;
+  // Compute E[$] vs T/N for current N (use round.N if active else first preset)
+  const N = round.N || COLORS[2].N;
+  const points = [];
+  for (let pct = 1; pct <= 99; pct++) {
+    const T = Math.max(1, Math.floor((pct / 100) * N));
+    const e = T * (N - T) / N;
+    points.push({ pct, e });
+  }
+  const maxE = N / 4;
+  const xAt = pct => left + ((pct - 1) / 98) * (right - left);
+  const yAt = e => bot - (e / maxE) * (bot - top);
+  // Grid
+  ctx.strokeStyle = '#1d2330'; ctx.lineWidth = 1;
+  for (let pct = 0; pct <= 100; pct += 25) {
+    ctx.beginPath(); ctx.moveTo(xAt(Math.max(1,pct)), top); ctx.lineTo(xAt(Math.max(1,pct)), bot); ctx.stroke();
+  }
+  // Curve
+  ctx.strokeStyle = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim();
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  points.forEach((p, i) => { const x = xAt(p.pct), y = yAt(p.e); i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y); });
+  ctx.stroke();
+  // Peak
+  ctx.fillStyle = '#ffd24a';
+  ctx.beginPath(); ctx.arc(xAt(50), yAt(maxE), 5, 0, Math.PI * 2); ctx.fill();
+  ctx.font = 'bold 11px ui-monospace, Menlo';
+  ctx.textAlign = 'center';
+  ctx.fillText(`peak $${maxE.toFixed(1)}`, xAt(50), yAt(maxE) - 8);
+  // User slider position
+  const userPct = +document.getElementById('threshold').value;
+  const T = Math.max(1, Math.floor((userPct / 100) * N));
+  const userE = T * (N - T) / N;
+  ctx.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--good').trim();
+  ctx.beginPath(); ctx.arc(xAt(userPct), yAt(userE), 4, 0, Math.PI * 2); ctx.fill();
+  ctx.fillText(`you: $${userE.toFixed(1)}`, xAt(userPct), yAt(userE) + 14);
+  // Labels
+  ctx.fillStyle = '#889';
+  ctx.font = '10px ui-monospace, Menlo';
+  ctx.textAlign = 'center';
+  for (let pct = 0; pct <= 100; pct += 25) ctx.fillText(`${pct}%`, xAt(Math.max(1,pct)), bot + 12);
+  ctx.textAlign = 'right';
+  ctx.fillText(`$0`, left - 4, bot);
+  ctx.fillText(`$${maxE.toFixed(1)}`, left - 4, top + 8);
+  ctx.fillText(`for N=${N}`, right, top + 8);
+}
+
+function drawCumChart() {
+  const cv = document.getElementById('cumChart');
+  const ctx = cv.getContext('2d');
+  const W = cv.width, H = cv.height;
+  ctx.clearRect(0, 0, W, H);
+  const left = 8, right = W - 8, top = 8, bot = H - 16;
+  const series = [
+    { data: stats.manualCum, color: getComputedStyle(document.documentElement).getPropertyValue('--good').trim(), w: 2.5 },
+    { data: stats.threshCum, color: getComputedStyle(document.documentElement).getPropertyValue('--accent').trim(), w: 1.5 },
+    { data: stats.optCum,    color: getComputedStyle(document.documentElement).getPropertyValue('--gold').trim(), w: 1.5 },
+  ];
+  const totalLen = Math.max(stats.manualCum.length, stats.threshCum.length, stats.optCum.length);
+  if (totalLen === 0) {
+    ctx.fillStyle = '#889';
+    ctx.font = '11px ui-monospace, Menlo';
+    ctx.textAlign = 'center';
+    ctx.fillText('play balloons or run sims to see growth', W/2, H/2);
+    return;
+  }
+  let maxY = 1;
+  for (const s of series) for (const v of s.data) if (v > maxY) maxY = v;
+  for (const s of series) {
+    if (s.data.length === 0) continue;
+    ctx.strokeStyle = s.color; ctx.lineWidth = s.w;
+    ctx.beginPath();
+    for (let i = 0; i < s.data.length; i++) {
+      const x = left + (i / Math.max(1, totalLen - 1)) * (right - left);
+      const y = bot - (s.data[i] / maxY) * (bot - top);
+      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+  }
+  ctx.fillStyle = '#889';
+  ctx.font = '10px ui-monospace, Menlo';
+  ctx.textAlign = 'left'; ctx.fillText(`$0`, left, bot + 12);
+  ctx.textAlign = 'right'; ctx.fillText(`$${maxY.toFixed(0)}`, right, top + 9);
+  ctx.textAlign = 'center'; ctx.fillText(`${totalLen} balloons`, (left + right) / 2, bot + 12);
+}
+
+function drawCharts() { drawStrategyChart(); drawCumChart(); }
+
+// =============================================================================
+// EVENTS
+// =============================================================================
+// Hold-to-pump: tap = single pump, hold = auto-repeat every 90ms while round active.
+const pumpBtn = document.getElementById('pumpBtn');
+let pumpHold = null;
+function stopPumpHold() { if (pumpHold) { clearInterval(pumpHold); pumpHold = null; } }
+function startPumpHold(e) {
+  e.preventDefault();
+  if (round.active) pump();
+  stopPumpHold();
+  pumpHold = setInterval(() => {
+    if (round.active) pump(); else stopPumpHold();
+  }, 90);
+}
+pumpBtn.addEventListener('pointerdown', startPumpHold);
+pumpBtn.addEventListener('pointerup', stopPumpHold);
+pumpBtn.addEventListener('pointerleave', stopPumpHold);
+pumpBtn.addEventListener('pointercancel', stopPumpHold);
+document.getElementById('bankBtn').addEventListener('click', bank);
+document.getElementById('run100').addEventListener('click', () => runMany(100, 'thresh'));
+document.getElementById('run100opt').addEventListener('click', () => runMany(100, 'opt'));
+document.getElementById('resetStats').addEventListener('click', () => {
+  stats.threshTotal = 0; stats.threshCount = 0; stats.threshCum.length = 0;
+  stats.optTotal = 0; stats.optCount = 0; stats.optCum.length = 0;
+  drawCharts(); updateSimUI();
+});
+document.getElementById('threshold').addEventListener('input', e => {
+  document.getElementById('thresholdVal').textContent = e.target.value;
+  drawStrategyChart();
+});
+window.addEventListener('keydown', e => {
+  if (e.key === ' ' || e.key === 'p' || e.key === 'P') { e.preventDefault(); if (round.active) pump(); }
+  else if (e.key === 'b' || e.key === 'B' || e.key === 'Enter') { e.preventDefault(); if (round.active) bank(); }
+});
+
+// =============================================================================
+// LOOP
+// =============================================================================
+let last = performance.now();
+function animate(now) {
+  const dt = Math.min(0.1, (now - last) / 1000); last = now;
+  updateBalloonVisual(dt);
+  updateParticles(dt);
+  renderer.render(scene, camera);
+  requestAnimationFrame(animate);
+}
+
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  drawCharts();
+});
+
+newBalloon();
+setHighScoreUI();
+drawCharts();
+updateSimUI();
+requestAnimationFrame(animate);
+</script>
+</body>
+</html>
